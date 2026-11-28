@@ -1,115 +1,165 @@
-// step 441 · SALT OKUNUR: Ana sayfa M8 olcumu (hero gorunurlugu + arama alani), Web ve Mobile. Hicbir sey degistirmez.
-const report = { step: 441, done: [], errors: [], ekranlar: {}, hero: {}, arama: {}, set01: [] };
+// step 442 · M8 (A): "Hero search" component (Default/Hover/Focus) + hero slaytlarina arama alani, "Browse the database" gizlenir, prototip -> Search / All results. Web + Mobile
+const report = { step: 442, done: [], errors: [], info: {} };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const pageOf = re => figma.root.children.find(p => re.test(p.name));
 const p01 = pageOf(/^01/), p02 = pageOf(/^02/);
 await p01.loadAsync(); await p02.loadAsync();
+const startPage = figma.currentPage;
+await figma.setCurrentPageAsync(p01);
 const R = n => Math.round(n);
 const BB = n => n.absoluteBoundingBox;
-const cut = (s, k) => { s = String(s).replace(/\s+/g, ' '); return s.length > k ? s.slice(0, k) + '..' : s; };
-const hex = c => '#' + [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
-const rel = (n, root) => { const b = BB(n), r = BB(root); return b ? R(b.width) + 'x' + R(b.height) + ' @' + R(b.x - r.x) + ',' + R(b.y - r.y) : '-'; };
-const visibleIn = (n, root) => { let c = n; while (c && c !== root) { if (c.visible === false) return false; c = c.parent; } return true; };
+const allVars = await figma.variables.getLocalVariablesAsync();
+const V = name => { const v = allVars.find(x => x.name === name || x.name === 'color/' + name); if (!v) throw new Error('variable missing: ' + name); return v; };
+const paint = (name, node) => { const v = V(name); const c = v.resolveForConsumer(node).value; return figma.variables.setBoundVariableForPaint({ type: 'SOLID', color: { r: c.r, g: c.g, b: c.b } }, 'color', v); };
+async function loadFonts(t) { if (t.fontName !== figma.mixed) await figma.loadFontAsync(t.fontName); else for (const f of t.getRangeAllFontNames(0, t.characters.length)) await figma.loadFontAsync(f); }
+const labelOf = n => { const t = n.findOne(x => x.type === 'TEXT'); return t ? t.characters : n.name; };
+const isNav = a => a && !(a.type === 'NODE' && a.navigation === 'CHANGE_TO');
+const actsOf = r => r.actions || (r.action ? [r.action] : []);
 
-const screens = [];
-for (const pl of p02.children.filter(n => n.type === 'SECTION' && (n.name === 'Web' || n.name === 'Mobile'))) {
-  for (const sec of pl.children) {
-    if (sec.type !== 'SECTION' || !/^Home page/.test(sec.name)) continue;
-    for (const f of sec.children) if (f.type === 'FRAME' && /^Home /.test(f.name)) screens.push({ plat: pl.name, sec: sec.name, f });
-  }
-}
+const hero = p01.findOne(n => n.type === 'COMPONENT_SET' && n.name === 'Hero slide');
+const header = p01.findOne(n => n.type === 'COMPONENT_SET' && n.name === 'Header');
+let set = p01.findOne(n => n.type === 'COMPONENT_SET' && n.name === 'Hero search');
+const startsBefore = p02.flowStartingPoints.length;
 
-async function paint(n) {
-  const out = [];
-  if (!('fills' in n) || n.fills === figma.mixed) return out;
-  for (const p of n.fills) {
-    if (p.visible === false) continue;
-    const op = p.opacity === undefined ? 1 : Math.round(p.opacity * 100) / 100;
-    if (p.type === 'SOLID') out.push(hex(p.color) + (op < 1 ? ' a' + op : ''));
-    else if (/GRADIENT/.test(p.type)) out.push('grad a' + op + ' [' + p.gradientStops.map(s => Math.round(s.position * 100) + '%:' + Math.round(s.color.a * 100) / 100).join(' ') + ']');
-    else out.push(p.type + ' ' + (p.scaleMode || '') + (op < 1 ? ' a' + op : ''));
-  }
-  return out;
-}
+await step('Hero search component', async () => {
+  if (set) { report.info.component = 'zaten var, yeniden kurulmadi'; return; }
+  if (!hero || !header) throw new Error('Hero slide ya da Header seti yok');
+  const sec = hero.parent;
+  if (sec.type !== 'SECTION') throw new Error('Hero slide Section icinde degil: ' + sec.type);
+  const hv = header.children.find(v => /Device=Desktop/.test(v.name) && /Logged out/.test(v.name));
+  const src = hv ? hv.findOne(n => n.type === 'FRAME' && n.name === 'Search') : null;
+  if (!src) throw new Error('Header icinde Search frame yok');
+  const srcText = src.findOne(n => n.type === 'TEXT');
+  await loadFonts(srcText);
+  let bottom = 0, left = Infinity;
+  for (const k of sec.children) { bottom = Math.max(bottom, k.y + k.height); left = Math.min(left, k.x); }
 
-async function line(n, root) {
-  let s = n.type.slice(0, 4) + ' ' + cut(n.name, 32) + ' ' + rel(n, root);
-  if ('layoutMode' in n && n.layoutMode !== 'NONE') s += ' ' + n.layoutMode.slice(0, 1) + ' gap' + R(n.itemSpacing) + ' pad' + [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].map(R).join('/');
-  if (n.opacity !== undefined && n.opacity < 1) s += ' op' + Math.round(n.opacity * 100) / 100;
-  if (n.type === 'TEXT') {
-    let style = '?';
-    if (n.textStyleId && n.textStyleId !== figma.mixed) { const st = await figma.getStyleByIdAsync(n.textStyleId); if (st) style = st.name; }
-    s += ' "' + cut(n.characters, 50) + '" [' + style + ']';
-  }
-  if (n.type === 'INSTANCE') {
-    const m = await n.getMainComponentAsync();
-    if (m) s += ' <' + cut(m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ': ' + m.name : m.name, 60) + '>';
-  }
-  const f = await paint(n);
-  if (f.length && n.type !== 'TEXT') s += ' ' + f.join(' + ');
-  return s;
-}
+  const frame = src.clone();
+  sec.appendChild(frame);
+  const def = figma.createComponentFromNode(frame);
+  sec.appendChild(def);
+  def.name = 'State=Default';
+  await def.setReactionsAsync([]);
+  if (def.layoutMode === 'NONE') def.layoutMode = 'HORIZONTAL';
+  def.resize(360, 48);
+  def.primaryAxisSizingMode = 'FIXED'; def.counterAxisSizingMode = 'FIXED';
+  def.counterAxisAlignItems = 'CENTER';
+  def.clipsContent = false;
+  def.fills = [paint('bg/surface', def)];
+  def.strokes = [];
+  const full = V('radius/full');
+  for (const k of ['topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius']) def.setBoundVariable(k, full);
+  const t = def.findOne(n => n.type === 'TEXT');
+  await loadFonts(t);
+  t.name = 'Label';
+  t.textAutoResize = 'HEIGHT';
+  t.layoutSizingHorizontal = 'FILL';
+  t.textTruncation = 'ENDING'; t.maxLines = 1;
+  t.fills = [paint('text/secondary', t)];
 
-async function tree(n, root, depth, out, max) {
-  if (out.length >= max || n.visible === false) return;
-  out.push('  '.repeat(depth) + await line(n, root));
-  if (depth >= 4 || !('children' in n)) return;
-  if (/^(Flag|Club crest|Icon|Logo|Pitch|Silhouette|Social)/.test(n.name)) return;
-  for (const c of n.children) await tree(c, root, depth + 1, out, max);
-}
+  const hov = def.clone(); sec.appendChild(hov); hov.name = 'State=Hover'; hov.fills = [paint('bg/subtle', hov)];
+  const foc = def.clone(); sec.appendChild(foc); foc.name = 'State=Focus';
+  const ring = figma.createRectangle(); ring.name = 'Focus ring'; foc.appendChild(ring);
+  ring.layoutPositioning = 'ABSOLUTE';
+  ring.resize(368, 56); ring.x = -4; ring.y = -4;
+  ring.constraints = { horizontal: 'STRETCH', vertical: 'STRETCH' };
+  ring.fills = []; ring.strokes = [paint('border/focus-inverse', ring)]; ring.strokeWeight = 2; ring.strokeAlign = 'INSIDE';
+  for (const k of ['topLeftRadius', 'topRightRadius', 'bottomLeftRadius', 'bottomRightRadius']) ring.setBoundVariable(k, full);
 
-await step('ekran bloklari', async () => {
-  for (const x of screens) {
-    const fold = x.plat === 'Web' ? 900 : 844;
-    report.ekranlar[x.plat + ' · ' + x.f.name] = {
-      boyut: R(x.f.width) + 'x' + R(x.f.height),
-      katSiniri: fold,
-      bloklar: x.f.children.filter(c => c.visible !== false).map(c => {
-        const y = R(BB(c).y - BB(x.f).y), h = R(BB(c).height);
-        return cut(c.name, 32) + ' y' + y + ' h' + h + (y >= fold ? ' (ilk ekranda yok)' : y + h > fold ? ' (ilk ekranda ' + (fold - y) + ' px)' : '');
-      })
-    };
-  }
+  [def, hov, foc].forEach((c, i) => { c.x = left + i * 440; c.y = bottom + 120; });
+  set = figma.combineAsVariants([def, hov, foc], sec);
+  set.name = 'Hero search';
+  set.x = left; set.y = bottom + 120;
+  def.x = 24; def.y = 24; hov.x = 424; hov.y = 24; foc.x = 824; foc.y = 24;
+  set.resizeWithoutConstraints(1208, 96);
+  set.fills = [paint('bg/inverse', set)];
+  set.description = 'Search entry in the home hero. Looks like a field and opens the global search results (/site/search?query=). 48 px high, 360 px on desktop, full width on mobile. States: default, hover, focus.';
+  await def.setReactionsAsync([{ trigger: { type: 'ON_HOVER' }, actions: [{ type: 'NODE', destinationId: hov.id, navigation: 'CHANGE_TO', transition: { type: 'SMART_ANIMATE', easing: { type: 'EASE_OUT' }, duration: 0.15 }, preserveScrollPosition: false, resetVideoPosition: false }] }]);
+
+  const oldW = sec.width;
+  let r = 0, b = 0; for (const k of sec.children) { r = Math.max(r, k.x + k.width); b = Math.max(b, k.y + k.height); }
+  sec.resizeWithoutConstraints(Math.max(R(sec.width), R(r + 80)), Math.max(R(sec.height), R(b + 80)));
+  const grow = sec.width - oldW;
+  if (grow > 0) for (const s of p01.children) if (s !== sec && s.type === 'SECTION' && s.x > sec.x) s.x += grow;
+  const secs = p01.children.filter(s => s.type === 'SECTION');
+  const hit = secs.filter(s => s !== sec && s.x < sec.x + sec.width && s.x + s.width > sec.x && s.y < sec.y + sec.height && s.y + s.height > sec.y).map(s => s.name);
+  report.info.component = { section: sec.name, sectionBuyume: R(grow), sectionCakisma: hit.length ? hit : 'none', varyant: set.children.map(v => v.name + ' ' + R(v.width) + 'x' + R(v.height)) };
 });
 
-await step('hero agaci', async () => {
-  for (const x of screens.filter(s => /^Home \/ Main · /.test(s.f.name))) {
-    const hero = x.f.children.find(c => /hero/i.test(c.name));
-    if (!hero) { report.hero[x.plat] = 'hero bulunamadi'; continue; }
-    const out = [];
-    await tree(hero, x.f, 0, out, x.plat === 'Web' ? 55 : 40);
-    report.hero[x.plat] = out;
+await step('hero slaytlari', async () => {
+  if (!set) throw new Error('Hero search seti yok');
+  const def = set.children.find(v => /State=Default/.test(v.name));
+  const rows = [];
+  for (const v of hero.children) {
+    const acts = v.findOne(n => n.type === 'FRAME' && n.name === 'Actions');
+    if (!acts) { report.errors.push(v.name + ': Actions yok'); continue; }
+    const mobile = /Device=Mobile/.test(v.name);
+    for (const k of acts.children.slice()) if (k.name === 'Hero search') k.remove();
+    const once = acts.children.filter(k => k.visible).map(k => labelOf(k));
+    for (const k of acts.children) if (/browse the database/i.test(labelOf(k))) k.visible = false;
+    const inst = def.createInstance();
+    inst.name = 'Hero search';
+    acts.appendChild(inst);
+    if (mobile) { inst.layoutSizingHorizontal = 'FILL'; } else { inst.resize(360, 48); }
+    const vis = acts.children.filter(k => k.visible);
+    const copy = v.findOne(n => n.name === 'Copy'), tabs = v.findOne(n => n.name === 'Hero tabs');
+    const aBox = BB(acts), vBox = BB(v), last = BB(inst);
+    rows.push({
+      slayt: v.name, once: once,
+      sonra: vis.map(k => labelOf(k) + ' ' + R(k.width) + 'x' + R(k.height)),
+      actions: R(acts.width) + 'x' + R(acts.height),
+      altTasma: R(Math.max(0, last.y + last.height - (aBox.y + aBox.height))),
+      sagTasma: R(Math.max(0, last.x + last.width - (aBox.x + aBox.width))),
+      tabArasi: tabs ? R(BB(tabs).y - (last.y + last.height)) : '-',
+      copyAlt: copy ? R(BB(copy).y + BB(copy).height - vBox.y) + ' / ' + R(v.height) : '-',
+      fazlaButon: vis.length > 2 ? 'EVET' : 'yok'
+    });
   }
+  report.info.slaytlar = rows;
+  hero.description = 'Hero carousel. Slide 1: Create your profile goes to signup; the search field opens the global search (/site/search?query=). Slides 2 and 3 keep their own action next to the same search field.';
 });
 
-await step('arama katmanlari', async () => {
-  for (const x of screens.filter(s => /^Home \/ Main · /.test(s.f.name))) {
-    const hits = x.f.findAll(n => (/search/i.test(n.name) || (n.type === 'TEXT' && /search/i.test(n.characters))) && visibleIn(n, x.f));
-    const out = [];
-    for (const n of hits.slice(0, 16)) {
-      const chain = [];
-      let c = n.parent;
-      while (c && c !== x.f) { chain.unshift(cut(c.name, 20)); c = c.parent; }
-      let go = '';
-      for (const r of (n.reactions || [])) for (const a of (r.actions || [])) {
-        if (a && a.type === 'NODE' && a.navigation !== 'CHANGE_TO' && a.destinationId) { const d = await figma.getNodeByIdAsync(a.destinationId); go = ' -> ' + (d ? d.name : 'KIRIK'); }
+await figma.setCurrentPageAsync(p02);
+
+await step('prototip', async () => {
+  const dest = {};
+  for (const d of ['Desktop', 'Mobile']) {
+    dest[d] = p02.findOne(n => n.type === 'FRAME' && n.name === 'Search / All results · ' + d);
+    if (!dest[d]) throw new Error('hedef ekran yok: ' + d);
+  }
+  const insts = p02.findAllWithCriteria({ types: ['INSTANCE'] }).filter(n => /^Hero (carousel|slide)/.test(n.name));
+  const out = { hero: insts.length, baglanan: 0, alanYok: [], yerler: [] };
+  for (const inst of insts) {
+    let top = inst; while (top.parent && top.parent.type !== 'SECTION' && top.parent.type !== 'PAGE') top = top.parent;
+    const field = inst.findOne(n => n.type === 'INSTANCE' && n.name === 'Hero search');
+    if (!field) { out.alanYok.push(top.name); continue; }
+    const d = inst.width > 600 ? 'Desktop' : 'Mobile';
+    const keep = (field.reactions || []).filter(r => !actsOf(r).some(isNav)).map(r => ({ trigger: r.trigger, actions: actsOf(r) }));
+    const nav = { trigger: { type: 'ON_CLICK' }, actions: [{ type: 'NODE', destinationId: dest[d].id, navigation: 'NAVIGATE', transition: { type: 'SMART_ANIMATE', easing: { type: 'EASE_OUT' }, duration: 0.3 }, preserveScrollPosition: false, resetVideoPosition: false }] };
+    await field.setReactionsAsync(keep.concat([nav]));
+    out.baglanan++; out.yerler.push(top.name + ' ' + R(field.width) + 'x' + R(field.height));
+  }
+  report.info.prototip = out;
+});
+
+await step('kontrol', async () => {
+  const bad = { gri: 0, baglanmamis: [], stilsiz: [] };
+  if (set) for (const v of set.children) for (const n of [v].concat(v.findAll(() => true))) {
+    for (const key of ['fills', 'strokes']) {
+      if (!(key in n) || n[key] === figma.mixed) continue;
+      for (const q of n[key]) {
+        if (q.type !== 'SOLID' || q.visible === false) continue;
+        const c = q.color;
+        if (Math.abs(c.r - .5) < .01 && Math.abs(c.g - .5) < .01 && Math.abs(c.b - .5) < .01) bad.gri++;
+        let p = n, inIcon = false; while (p && p !== v) { if (/^Icon/.test(p.name)) inIcon = true; p = p.parent; }
+        if (!(q.boundVariables && q.boundVariables.color) && !inIcon) bad.baglanmamis.push(v.name + ' ' + n.name);
       }
-      out.push((await line(n, x.f)) + go + ' | ' + chain.join(' > '));
     }
-    report.arama[x.plat] = { toplam: hits.length, liste: out };
+    if (n.type === 'TEXT' && !n.textStyleId) bad.stilsiz.push(v.name + ' ' + n.name);
   }
+  report.info.kontrol = bad;
+  report.info.akisBaslangici = startsBefore + ' -> ' + p02.flowStartingPoints.length;
 });
 
-await step('01 header ve hero setleri', async () => {
-  const sets = p01.findAll(n => (n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET')) && /^(Header|Navigation|Hero slide|Search)/i.test(n.name));
-  for (const s of sets) {
-    const v = s.type === 'COMPONENT_SET' ? s.children : [s];
-    report.set01.push(s.name + ' (' + v.length + '): ' + v.slice(0, 8).map(c => {
-      const q = c.findOne(n => /search/i.test(n.name));
-      return c.name + ' ' + R(c.width) + 'x' + R(c.height) + (q ? ' [' + cut(q.name, 18) + ' ' + R(q.width) + 'x' + R(q.height) + ']' : '');
-    }).join(' ; '));
-  }
-});
-
-report.taranan = screens.map(s => s.plat + ' · ' + s.f.name);
+await figma.setCurrentPageAsync(startPage);
 return report;
