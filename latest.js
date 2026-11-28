@@ -1,4 +1,4 @@
-// step 437 · duzeltme: ust menude aktif yazi kalinligi rengiyle esitlenir (431'de yalniz renk degismisti)
+// step 438 · duzeltme: ust menude yazi kalinligi rengiyle esitlenir (referans: dosyadaki cogunluk, 437'nin referans ekrani yanlisti)
 const report = { done: [], errors: [], info: {} };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync();
@@ -10,10 +10,14 @@ const screens = p02.findAll(n => n.type === 'FRAME' && / · Desktop$/.test(n.nam
 const navOf = f => { const links = f.findOne(n => n.name === 'Navigation links' && n.visible); return links ? links.findAll(t => t.type === 'TEXT' && NAMES.indexOf(t.characters) >= 0) : []; };
 
 await step('menu kalinligi', async () => {
-  const ref = screens.find(f => f.name === 'Events / Event card · Desktop');
-  const items = ref ? navOf(ref) : [];
-  const on = items.find(t => hex(t) === '0a783a'), off = items.find(t => hex(t) !== '0a783a');
-  if (!on || !off) throw new Error('referans menu bulunamadi: ' + items.map(t => t.characters + ' ' + hex(t)).join(', '));
+  const all = []; for (const f of screens) for (const t of navOf(f)) all.push({ t: t, f: f.name });
+  const dagilim = {};
+  const top = list => { const g = {}; for (const x of list) { const k = sig(x.t); if (!g[k]) g[k] = { n: 0, t: x.t }; g[k].n++; } const best = Object.keys(g).sort((p, q) => g[q].n - g[p].n)[0]; return best ? g[best].t : null; };
+  for (const x of all) { const k = (hex(x.t) === '0a783a' ? 'yesil ' : 'koyu ') + sig(x.t); dagilim[k] = (dagilim[k] || 0) + 1; }
+  const green = all.filter(x => hex(x.t) === '0a783a'), onEvents = green.filter(x => x.t.characters === 'Events calendar' && /^Events /.test(x.f));
+  const on = top(onEvents.length ? onEvents : green), off = top(all.filter(x => hex(x.t) !== '0a783a' && x.t.characters === 'Interactive map'));
+  report.info.dagilim = dagilim;
+  if (!on || !off) throw new Error('referans menu bulunamadi');
   const out = { aktif: sig(on), pasif: sig(off), degisen: {}, kalan: 0, ekran: 0 };
   for (const f of screens) {
     const nav = navOf(f); if (!nav.length) continue; out.ekran++;
