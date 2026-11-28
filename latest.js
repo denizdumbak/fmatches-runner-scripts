@@ -1,56 +1,72 @@
-// step 427 · iki kucuk tasma: mobil kulup karti uyruk sutunu (diger sutunlar HUG), mobil Referee Level satiri (aralik 4)
+// step 428 · 01: aciklamasi bos 30 component'e Ingilizce aciklama (yalniz bos olanlar doldurulur, ekranlar degismez)
 const report = { done: [], errors: [], info: {} };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
-const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync();
-const R = n => Math.round(n);
-const BB = n => n.absoluteBoundingBox;
-const short = s => String(s).replace(/ · (Desktop|Mobile)$/, '');
-const mob = p02.children.find(n => n.type === 'SECTION' && n.name === 'Mobile');
-const screens = [];
-for (const sec of mob.children) if (sec.type === 'SECTION') for (const s of sec.children) if (s.type === 'FRAME') screens.push(s);
-const over = n => R(BB(n).x + BB(n).width - BB(n.parent).x - BB(n.parent).width);
-const vis = (n, stop) => { let c = n; while (c && c !== stop) { if (!c.visible) return false; c = c.parent; } return true; };
-
-await step('kulup karti uyruk sutunu', async () => {
-  const out = [];
-  for (const s of screens.filter(f => /^Clubs \/ Club card/.test(f.name))) {
-    const rows = s.findAll(n => n.name === 'Key facts' && vis(n, s) && n.findOne(c => c.name === 'Nation'));
-    if (!rows.length) continue;
-    const worst = () => { let w = -999; for (const r of rows) for (const n of r.findAll(c => c.name === 'Nation' && vis(c, s))) w = Math.max(w, over(n)); return w; };
-    const before = worst();
-    if (before <= 1) { out.push(short(s.name) + ': tasma yok (' + before + ')'); continue; }
-    for (const r of rows) {
-      for (const f of r.children) {
-        if (!f.visible) continue;
-        try {
-          if (f.findOne(c => c.name === 'Nation')) { f.layoutSizingHorizontal = 'FILL'; continue; }
-          for (const t of f.findAll(c => c.type === 'TEXT' && c.visible)) {
-            if (t.fontName !== figma.mixed) await figma.loadFontAsync(t.fontName);
-            t.textAutoResize = 'WIDTH_AND_HEIGHT'; t.layoutSizingHorizontal = 'HUG';
-          }
-          for (const c of f.children) if (c.type === 'FRAME' && c.layoutMode !== 'NONE') c.layoutSizingHorizontal = 'HUG';
-          f.layoutSizingHorizontal = 'HUG';
-        } catch (e) { report.errors.push(short(s.name) + ' ' + f.name + ': ' + e.message); }
-      }
-    }
-    const cols = rows.slice(0, 2).map(r => r.children.filter(f => f.visible).map(f => f.name + ' ' + R(f.width)).join(' / '));
-    out.push(short(s.name) + ': uyruk tasmasi ' + before + ' -> ' + worst() + ' (<=1 olmali) · ' + rows.length + ' satir · ' + cols.join(' ; '));
+const p01 = figma.root.children.find(p => /^01/.test(p.name)); await p01.loadAsync();
+const D = {
+  'Filters button': `Subtle button with a filter icon. Opens the filters on Shortlists and on mobile search. The label shows how many filters are active, e.g. "Filters · 2".`,
+  'Profile menu': `Menu behind the more button on another person's profile. Rows: Block and Report. Block opens a confirm dialog. The report flow is not designed.`,
+  'Team select': `Team dropdown on the club card: team name, Women's tag where it applies, league and tier (tier only when known). On mobile the league sits under the field. Hide it when the club has no other teams. The open state marks the selected team in green.`,
+  'Chat list item': `Conversation row in Messenger: photo or silhouette, name, role and club, last message preview, time and unread badge. Chats are one to one.`,
+  'Message bubble': `Desktop chat message: text, photo or file. A photo opens full screen; a file row shows name, size and download. A message that failed to send offers a retry.`,
+  'Message bubble · Mobile': `Mobile version of Message bubble with a narrower bubble (280 px at most). Use it on 390 px screens.`,
+  'Date divider': `Separates messages by day inside a chat thread.`,
+  'Composer': `Message input fixed to the bottom of a thread: one send button and one attach button for files and photos. Enter sends, Shift+Enter adds a new line. Variants also cover the states where the user cannot send a message.`,
+  'Thread header': `Top bar of a chat thread: the other person and the more menu. On mobile it also has a back arrow.`,
+  'Thread menu': `Menu opened from the thread header, with Block and Report. The report flow is not designed.`,
+  'Confirm dialog': `Confirmation before deleting a message or blocking a person. Deleting removes the message from the current user's view only.`,
+  'Thread empty state': `Shown in the thread area when no chat is selected or when there are no chats yet.`,
+  'Person row': `Compact person row with photo or silhouette and name, used when starting a new message and in people lists such as club management and staff.`,
+  'Message menu': `Actions for one message. Own messages: Copy text, Edit message, Forward, Delete message. Received messages cannot be edited. Opens 8 px below the bubble, or above it when it would cover the input.`,
+  'Poster upload': `Poster upload area on the event form, with empty, hover, filled and error states.`,
+  'Event type option': `Selectable event type on the event form: match, tournament, seminar, workshop, camp or other. One type can be selected.`,
+  'Organizer row': `Shows who published the event, on the event card.`,
+  'Event status': `Time status of an event, worked out from its dates. A finished event has no booking button.`,
+  'Application status': `Status of an event application: accepted, pending, declined or cancelled.`,
+  'Event location card': `Location card with a small map and a marker. Coordinates come from the facility, or from the city when the facility has none.`,
+  'Book dialog': `Dialog for joining an event. Request: event summary, optional comment, Cancel and Send request. Sent: confirmation and Done. The title follows the event type.`,
+  'Switch': `On and off control for notification settings. The whole setting row is the tap area.`,
+  'Contact row': `Person row for contacts: connected, request received, request sent or blocked, each with its own actions. Unblock needs no confirmation.`,
+  'Notification row': `Row on the Notifications page for requests and updates, in read and unread states.`,
+  'Shortlist row': `Saved player with age, nationality and contract end. Desktop uses a table header and fixed columns; mobile keeps the labels in the row. A second nationality can be shown. Shortlists are only for managers or officials with shortlist access and for intermediaries.`,
+  'Setting row': `Row on My settings: a label and its control. Turn the divider off on the last row.`,
+  'Player result': `Player row in search results and club teams: age, nationality, contract end and one action. Message for connections or public profiles, Add to contacts otherwise, Log in to message for visitors. Show the shortlist star only to users with shortlist access.`,
+  'Club result': `Club row in search results with one action, View club.`,
+  'Facility result': `Facility row in search results with one action, View stadium.`,
+  'Person result': `Manager, official, referee or intermediary row in search results, with a qualification column. Actions: Message, Add to contacts or Log in to message. No shortlist star.`
+};
+const inArchive = n => { let x = n; while (x && x.type !== 'PAGE') { if (/Archive/i.test(x.name)) return true; x = x.parent; } return false; };
+const comps = p01.findAll(n => (n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET'))).filter(c => !inArchive(c));
+const variants = c => {
+  const parts = [], flags = [];
+  const defs = c.componentPropertyDefinitions;
+  for (const key of Object.keys(defs)) {
+    const d = defs[key], name = key.split('#')[0];
+    if (d.type === 'VARIANT') parts.push(name + ' (' + d.variantOptions.join(', ') + ')');
+    else if (d.type === 'BOOLEAN') flags.push(name);
   }
-  report.info.kulupKarti = out;
+  return (parts.length ? '\nVariants: ' + parts.join(' · ') + '.' : '') + (flags.length ? '\nToggles: ' + flags.join(', ') + '.' : '');
+};
+
+await step('aciklamalar', async () => {
+  const out = { yazilan: [], zatenDolu: [], bulunamayan: [], ayniAd: [], ornek: [] };
+  for (const name of Object.keys(D)) {
+    const list = comps.filter(c => c.name === name);
+    if (!list.length) { out.bulunamayan.push(name); continue; }
+    if (list.length > 1) out.ayniAd.push(name + ' x' + list.length);
+    for (const c of list) {
+      if ((c.description || '').trim()) { out.zatenDolu.push(name); continue; }
+      let extra = ''; try { extra = variants(c); } catch (e) { report.errors.push(name + ' varyant listesi: ' + e.message); }
+      c.description = D[name] + extra;
+      out.yazilan.push(name);
+      if (/^(Composer|Message bubble|Team select|Confirm dialog)$/.test(name)) out.ornek.push(name + ': ' + c.description);
+    }
+  }
+  out.yazilanSayisi = out.yazilan.length;
+  report.info.sonuc = out;
 });
 
-await step('Referee Level satiri', async () => {
-  const vars = await figma.variables.getLocalVariablesAsync();
-  const gap = vars.find(v => /(^|\/)spacing\/2xs$/.test(v.name)) || vars.find(v => /(^|\/)2xs$/.test(v.name) && v.resolvedType === 'FLOAT');
-  if (!gap) throw new Error('degisken yok: spacing/2xs');
-  const out = [];
-  for (const s of screens.filter(f => /^Profiles \/ Referee/.test(f.name))) {
-    for (const n of s.findAll(c => c.name === 'Level' && c.parent.name === 'Club details' && vis(c, s))) {
-      const before = over(n); if (before <= 1) continue;
-      const g = n.itemSpacing; n.setBoundVariable('itemSpacing', gap);
-      out.push(short(s.name) + ': tasma ' + before + ' -> ' + over(n) + ' (<=1 olmali) · aralik ' + g + ' -> ' + n.itemSpacing + ' · yukseklik ' + R(n.height));
-    }
-  }
-  report.info.referee = out.length ? out : 'tasan Level satiri yok';
+await step('kontrol', async () => {
+  const empty = comps.filter(c => !(c.description || '').trim());
+  report.info.kontrol = { toplam: comps.length, aciklamasiz: empty.length, adlar: empty.map(c => c.name).slice(0, 30), uzunTire: comps.filter(c => (c.description || '').indexOf('—') >= 0).map(c => c.name) };
 });
 return report;
