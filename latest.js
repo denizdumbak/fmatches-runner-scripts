@@ -1,4 +1,4 @@
-// step 434 · prototip: acilmayan hesap menuleri (6 ekran x 2), mobil cikisli menu header'i, View facility, Add to shortlist + ad uyumu olcumu
+// step 435 · prototip tutarliligi: arama ve shortlist satirinda Jonas Weber > Leo Marsh, kulup kartindaki yanlis baglanti, mobil menu kapatma + kulup ve stadyum karti metin olcumu
 const report = { done: [], errors: [], info: {} };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync();
@@ -44,133 +44,88 @@ const full = n => (n.reactions || []).map(r => ({ trigger: r.trigger, actions: r
 const accountButton = (f, k) => { const h = headerOf(f); if (!h) return null; if (k === 'Mobile') return inHeader(h, 'Icon button · Menu')[0] || null; const a = inHeader(h, 'Account actions')[0]; return a && a.children.length ? a.children[a.children.length - 1] : null; };
 const link = async (el, r) => { await el.setReactionsAsync(keepHover(el).concat([r])); };
 
-await step('hesap menusu sayfalari', async () => {
-  const out = {};
-  for (const k of ['Web', 'Mobile']) {
-    const o = out[k] = { olusan: [], baglanan: 0, zatenBagli: [], kapatmaEklenen: 0, eksik: [] };
-    const base = scr(k, 'Events / Account menu'), home = scr(k, 'Home / Main');
-    const panel = base ? base.children.find(c => c.type === 'INSTANCE' && c.name === 'Account menu') : null;
-    if (!panel || !home) { report.errors.push(k + ': menu paneli ya da Home yok'); continue; }
-    const plat = p02.children.find(n => n.type === 'SECTION' && n.name === k), subName = 'Account menu states';
-    let sub = plat.children.find(c => c.type === 'SECTION' && c.name === subName);
-    const others = plat.children.filter(c => c.type === 'SECTION' && c.name !== subName);
-    if (!sub) { sub = figma.createSection(); sub.name = subName; plat.appendChild(sub); if (others.length) sub.fills = others[0].fills; }
-    const names = ['Search / All results', 'Profiles / Player', 'Clubs / Club card', 'Facilities / Stadium card', 'Notifications / Notifications', k === 'Web' ? 'Messenger / Default' : 'Messenger / Chat list'];
-    const W = base.width, widest = Math.max.apply(null, others.map(s => s.width).concat([W + 200]));
-    const cols = Math.max(1, Math.min(names.length, Math.floor((widest - 100) / (W + 100))));
-    let col = 0, y = 100, rowH = 0, maxX = 0;
-    for (const nm of names) {
-      const src = scr(k, nm); if (!src) { o.eksik.push(nm); continue; }
-      const copyName = nm + ' / Account menu · ' + dev[k];
-      for (const dead of sub.children.filter(c => c.name === copyName)) { const gone = dead.id; screens[k] = screens[k].filter(s => s.id !== gone); dead.remove(); }
-      const c = src.clone(); sub.appendChild(c); c.name = copyName;
-      if (col >= cols) { col = 0; y += rowH + 100; rowH = 0; }
-      c.x = 100 + col * (W + 100); c.y = y; col++; rowH = Math.max(rowH, c.height); maxX = Math.max(maxX, c.x + c.width);
-      for (const n of [c].concat(c.findAll(x => hasNav(x)))) if (hasNav(n)) await n.setReactionsAsync(keepHover(n));
-      const menu = panel.clone(); c.appendChild(menu); if (c.layoutMode !== 'NONE') menu.layoutPositioning = 'ABSOLUTE'; menu.x = panel.x; menu.y = panel.y;
-      const rows = menu.findAll(x => hasNav(x)).length;
-      await link(c, back);
-      const cb = accountButton(c, k); if (cb) await link(cb, back);
-      const h = headerOf(c); const logo = h ? inHeader(h, 'Logo')[0] : null; if (logo) await link(logo, nav(home));
-      o.olusan.push(nm + ' (menu satiri ' + rows + ')');
-      const sb = accountButton(src, k);
-      if (!sb) { o.eksik.push(nm + ': dugme yok'); continue; }
-      const holder = holderOf(sb); const d = holder ? await destName(holder) : null;
-      if (holder && d !== 'kirik' && d !== 'bos') { o.zatenBagli.push(nm + ' > ' + d); continue; }
-      await link(sb, nav(c)); o.baglanan++;
-    }
-    for (const nm of ['Events / Account menu', 'Profiles / Player / Own profile / Account menu']) {
-      const f = scr(k, nm); if (!f) continue; const b = accountButton(f, k);
-      for (const el of [f, b]) if (el && !hasNav(el)) { await link(el, back); o.kapatmaEklenen++; }
-    }
-    sub.x = others.length ? Math.min.apply(null, others.map(s => s.x)) : 100;
-    sub.y = others.length ? Math.max.apply(null, others.map(s => s.y + s.height)) + 200 : 100;
-    sub.resizeWithoutConstraints(maxX + 100, y + rowH + 100);
-    plat.resizeWithoutConstraints(Math.max(plat.width, sub.x + sub.width + 100), Math.max(plat.height, sub.y + sub.height + 100));
+async function loadFonts(t) { if (t.fontName !== figma.mixed) await figma.loadFontAsync(t.fontName); else for (const f of t.getRangeAllFontNames(0, t.characters.length)) await figma.loadFontAsync(f); }
+const imagePaint = n => (n.fills && n.fills !== figma.mixed && n.fills.find) ? n.fills.find(p => p.type === 'IMAGE' && p.visible !== false) : null;
+const NOTPHOTO = /(crest|logo|flag|map|banner|cover|background|badge)/i;
+
+await step('Leo Marsh satiri', async () => {
+  const out = { degisen: 0, bayrak: 0, foto: 0, kaynak: null, sorun: [] };
+  const page = scr('Web', 'Profiles / Player'); if (!page) { report.errors.push('Profiles / Player yok'); return; }
+  const photos = page.findAll(n => n.type !== 'TEXT' && shown(n) && imagePaint(n) && !NOTPHOTO.test(n.name) && relY(n, page) < 700 && relY(n, page) > 100);
+  photos.sort((x, y) => y.width * y.height - x.width * x.height);
+  const photo = photos[0] || null; let paint = null, size = null;
+  if (photo) { paint = imagePaint(photo); const img = figma.getImageByHash(paint.imageHash); size = img ? await img.getSizeAsync() : null; out.kaynak = photo.name + ' ' + R(photo.width) + 'x' + R(photo.height) + (size ? ' gorsel ' + size.width + 'x' + size.height : ''); out.adaylar = photos.slice(0, 4).map(n => n.name + ' ' + R(n.width) + 'x' + R(n.height)); }
+  let flagMain = null;
+  for (const fl of page.findAll(n => n.type === 'INSTANCE' && n.name === 'Flag' && shown(n))) {
+    const near = textsOf(fl.parent); if (near.indexOf('England') >= 0 && near.indexOf('Ireland') < 0) { flagMain = await fl.getMainComponentAsync(); break; }
   }
-  const w = p02.children.find(n => n.type === 'SECTION' && n.name === 'Web'), m = p02.children.find(n => n.type === 'SECTION' && n.name === 'Mobile');
-  const hit = () => w.x < m.x + m.width && m.x < w.x + w.width && w.y < m.y + m.height && m.y < w.y + w.height;
-  out.cakismaOnce = hit();
-  if (hit()) { if (m.y >= w.y) m.y = w.y + w.height + 200; else w.y = m.y + m.height + 200; }
-  out.cakismaSonra = hit();
-  report.info.hesapMenusu = out;
+  if (!flagMain) for (const fl of page.findAll(n => n.type === 'INSTANCE' && n.name === 'Flag' && shown(n))) { const m = await fl.getMainComponentAsync(); if (m && /England|ENG/i.test(m.name)) { flagMain = m; break; } }
+  out.bayrakKaynak = flagMain ? flagMain.name : 'bulunamadi';
+  for (const k of ['Web', 'Mobile']) for (const f of screens[k]) {
+    if (!/^(Search|Shortlists) \//.test(f.name)) continue;
+    for (const row of f.findAll(n => n.type === 'INSTANCE' && n.name === 'Player · Jonas Weber')) {
+      try {
+        for (const t of row.findAll(n => n.type === 'TEXT')) {
+          let next = t.characters.replace('Jonas Weber', 'Leo Marsh').replace('Poland', 'England');
+          if (next === '19') next = '21';
+          if (next !== t.characters) { await loadFonts(t); t.characters = next; }
+        }
+        if (flagMain) for (const fl of row.findAll(n => n.type === 'INSTANCE' && n.name === 'Flag')) { fl.swapComponent(flagMain); out.bayrak++; break; }
+        if (paint) {
+          const spots = row.findAll(n => n.type !== 'TEXT' && imagePaint(n) && !NOTPHOTO.test(n.name));
+          for (const s of spots.slice(0, 1)) {
+            const p = { type: 'IMAGE', imageHash: paint.imageHash, scaleMode: 'FILL' };
+            if (size) {
+              const box = s.width / s.height, pic = size.width / size.height;
+              if (pic < box) { const sy = pic / box; p.scaleMode = 'CROP'; p.imageTransform = [[1, 0, 0], [0, sy, Math.min(0.05, 1 - sy)]]; }
+            }
+            s.fills = [p]; out.foto++;
+          }
+          if (!spots.length && out.sorun.length < 4) out.sorun.push(short(f.name) + ': foto katmani yok');
+        }
+        row.name = 'Player · Leo Marsh'; out.degisen++;
+      } catch (e) { if (out.sorun.length < 8) out.sorun.push(short(f.name) + ': ' + e.message); }
+    }
+  }
+  report.info.leo = out;
 });
 
-await step('mobil menu header', async () => {
-  const f = scr('Mobile', 'Menu'), home = scr('Mobile', 'Home / Main'), out = {};
-  const bar = f ? f.children.find(c => c.name === 'Navigation') : null, ref = home ? headerOf(home) : null;
-  if (!bar || !ref) { report.errors.push('mobil menu: header yok'); return; }
-  const NAMES = ['Logo', 'Wordmark', 'Icon button · Search', 'Icon button · Menu'];
-  const saved = {};
-  for (const n of NAMES) { const el = bar.findOne(x => x.name === n && shown(x)); if (el && hasNav(el)) saved[n] = full(el); }
-  const refNode = ref.type === 'INSTANCE' ? ref : null;
-  if (bar.type === 'INSTANCE' && refNode) {
-    const a = await bar.getMainComponentAsync(), b = await refNode.getMainComponentAsync();
-    out.varyant = (a ? a.name : '?') + ' > ' + (b ? b.name : '?');
-    if (a && b && a.id !== b.id) bar.swapComponent(b);
-  } else out.varyant = 'instance degil: ' + bar.type + ' / ' + ref.type;
-  for (const x of bar.findAll(n => /^Icon button · (Messages|Notifications)$/.test(n.name) && shown(n))) x.visible = false;
-  for (const n of NAMES) { const el = bar.findOne(x => x.name === n && shown(x)); if (el && saved[n] && !hasNav(el)) await el.setReactionsAsync(saved[n]); }
-  out.dugmeler = [];
-  for (const n of NAMES) { const el = bar.findOne(x => x.name === n && shown(x)); out.dugmeler.push(n.replace('Icon button · ', '') + (el ? ' > ' + await destName(holderOf(el)) : ' yok')); }
-  out.yukseklik = R(bar.height);
-  out.kalanIkon = bar.findAll(n => /^Icon button · /.test(n.name) && shown(n)).map(n => n.name.replace('Icon button · ', ''));
+await step('kulup kartinda Jonas baglantisi', async () => {
+  let n = 0;
+  for (const k of ['Web', 'Mobile']) for (const f of screens[k]) {
+    if (!/^Clubs \//.test(f.name)) continue;
+    for (const row of f.findAll(x => x.type === 'INSTANCE' && x.name === 'Player · Jonas Weber')) for (const el of [row].concat(row.findAll(x => hasNav(x)))) if (hasNav(el) && (await destName(el)) === 'Profiles / Player') { await el.setReactionsAsync(keepHover(el)); n++; }
+  }
+  report.info.kulupJonas = { kaldirilan: n };
+});
+
+await step('mobil menu kapatma', async () => {
+  const f = scr('Mobile', 'Menu'), h = f ? headerOf(f) : null, out = {};
+  if (!h) { report.errors.push('mobil menu header yok'); return; }
+  const m = inHeader(h, 'Icon button · Menu')[0], s = inHeader(h, 'Icon button · Search')[0], d = scr('Mobile', 'Search / Players · Logged out');
+  if (m && !holderOf(m)) await m.setReactionsAsync(keepHover(m).concat([{ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'BACK' }] }]));
+  if (s && d && !holderOf(s)) await s.setReactionsAsync(keepHover(s).concat([nav(d)]));
+  out.menu = m ? await destName(holderOf(m)) : 'yok'; out.arama = s ? await destName(holderOf(s)) : 'yok';
   report.info.mobilMenu = out;
 });
 
-const buttonOf = (t, f) => { let b = t; while (b.parent && b.parent.id !== f.id && b.type !== 'INSTANCE') b = b.parent; return b.type === 'INSTANCE' ? b : t; };
-await step('View facility', async () => {
-  const out = { baglanan: 0, zatenBagli: 0, baskaTesis: [] };
-  for (const k of ['Web', 'Mobile']) {
-    const dest = scr(k, 'Facilities / Stadium card');
-    for (const f of screens[k]) {
-      if (!/^Clubs \//.test(f.name) || SKIP.test(short(f.name))) continue;
-      for (const t of f.findAll(n => n.type === 'TEXT' && n.characters === 'View facility' && shown(n))) {
-        let g = t.parent; while (g && g.id !== f.id && !/^Facility group/.test(g.name)) g = g.parent;
-        if (g && g.id !== f.id && !/Spreeufer Stadium/i.test(g.name)) { const l = short(f.name) + ': ' + g.name; if (out.baskaTesis.indexOf(l) < 0 && out.baskaTesis.length < 8) out.baskaTesis.push(l); continue; }
-        const b = buttonOf(t, f); if (holderOf(b)) { out.zatenBagli++; continue; }
-        await link(b, nav(dest)); out.baglanan++;
-      }
-    }
-  }
-  report.info.viewFacility = out;
-});
-
-await step('Add to shortlist', async () => {
-  const out = { baglanan: 0, zatenBagli: 0 };
-  for (const k of ['Web', 'Mobile']) {
-    const dest = scr(k, 'Shortlists / Shortlists');
-    for (const f of screens[k]) {
-      if (!/^Profiles \/ Player/.test(f.name) || /Own profile/.test(f.name) || SKIP.test(short(f.name))) continue;
-      for (const t of f.findAll(n => n.type === 'TEXT' && n.characters === 'Add to shortlist' && shown(n))) {
-        const b = buttonOf(t, f); if (holderOf(b)) { out.zatenBagli++; continue; }
-        await link(b, nav(dest)); out.baglanan++;
-      }
-    }
-  }
-  report.info.addToShortlist = out;
-});
-
-await step('olcum: ad uyumu 2', async () => {
+await step('olcum: kulup ve stadyum karti', async () => {
   const out = {};
-  const image = n => !!n.findOne(x => x.fills && x.fills !== figma.mixed && x.fills.some && x.fills.some(p => p.type === 'IMAGE' && p.visible !== false));
-  for (const nm of ['Search / All results', 'Search / Players', 'Shortlists / Shortlists', 'Clubs / Club card']) {
-    const f = scr('Web', nm); if (!f) continue;
-    const rows = f.findAll(n => n.type === 'INSTANCE' && /(row|^(Player|Person|Club|Facility|Stadium) ·)/i.test(n.name) && shown(n) && !/Event/i.test(n.name));
-    const list = rows.map(r => r.name + ' | ' + cut(textsOf(r).join(' / '), 80) + (image(r) ? ' | foto' : ''));
-    const rec = out[nm] = { satir: rows.length, ilk: nm === 'Clubs / Club card' ? list.filter(l => /Weber|Marsh/.test(l)).slice(0, 4) : list.slice(0, 9), leo: f.findAll(n => n.type === 'TEXT' && /Leo|Marsh/.test(n.characters) && shown(n)).length };
-    if (nm === 'Search / All results') rec.ustMetin = f.findAll(n => n.type === 'TEXT' && shown(n) && relY(n, f) < 330).map(t => cut(t.characters, 40)).slice(0, 22);
+  const inChrome = (n, f) => { let c = n.parent; while (c && c.id !== f.id) { if (/^(Navigation|Footer|Ticker)$/.test(c.name)) return true; c = c.parent; } return false; };
+  for (const nm of ['Clubs / Club card', 'Facilities / Stadium card']) {
+    const f = scr('Web', nm), m = scr('Mobile', nm); if (!f || !m) continue;
+    const list = s => { const seen = {}; for (const t of s.findAll(n => n.type === 'TEXT' && shown(n))) { if (inChrome(t, s)) continue; const c = cut(t.characters, 60); seen[c] = (seen[c] || 0) + 1; } return seen; };
+    const a = list(f), b = list(m);
+    out[nm] = { metin: Object.keys(a).map(c => a[c] > 1 ? c + ' x' + a[c] : c), yalnizMobil: Object.keys(b).filter(c => !a[c]), gorsel: f.findAll(n => n.type !== 'TEXT' && shown(n) && imagePaint(n) && !inChrome(n, f)).map(n => n.name + ' ' + R(n.width) + 'x' + R(n.height) + ' ' + imagePaint(n).imageHash.slice(0, 6)).slice(0, 24) };
   }
-  const p = scr('Web', 'Profiles / Player');
-  if (p) out.leoSayfasi = p.findAll(n => n.type === 'TEXT' && shown(n) && /(FC|SC|Contract|club|Jun|20\d\d)/i.test(n.characters)).map(t => cut(t.characters, 40)).slice(0, 14);
-  report.info.adUyumu = out;
+  const s = scr('Web', 'Search / All results');
+  if (s) out.aramaSatirlari = s.findAll(n => n.type === 'INSTANCE' && /^(Club|Facility|Stadium) ·/.test(n.name) && shown(n)).map(r => r.name + ' | ' + textsOf(r).join(' / ') + ' | ' + r.findAll(n => n.type !== 'TEXT' && imagePaint(n)).map(n => n.name + ' ' + imagePaint(n).imageHash.slice(0, 6)).join(', ')).slice(0, 5);
+  report.info.sayfalar = out;
 });
 
-await step('kontrol', async () => {
+await step('akis baslangiclari', async () => {
   const now = p02.flowStartingPoints;
   if (now.length !== startsBefore.length || now.some(f => !startsBefore.find(s => s.nodeId === f.nodeId))) p02.flowStartingPoints = startsBefore;
-  let broken = 0; const bad = [];
-  for (const k of ['Web', 'Mobile']) { const sub = p02.children.find(n => n.type === 'SECTION' && n.name === k).children.find(c => c.name === 'Account menu states'); if (!sub) continue; for (const f of sub.children) for (const n of [f].concat(f.findAll(x => hasNav(x)))) if (hasNav(n)) { const d = await destName(n); if (d === 'kirik' || d === 'bos') { broken++; if (bad.length < 6) bad.push(short(f.name) + ' ' + n.name); } } }
-  report.info.kontrol = { kirik: broken, ornek: bad, akisBaslangici: p02.flowStartingPoints.map(f => f.name) };
+  report.info.akisBaslangici = p02.flowStartingPoints.map(f => f.name);
 });
 return report;
