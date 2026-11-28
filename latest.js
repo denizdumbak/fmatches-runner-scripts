@@ -1,66 +1,72 @@
-// step 421 · inspect: mobile header (salt okunur, kalıcı değişiklik yok)
-const out = [];
-const p01 = figma.root.children.find(p => /^01/.test(p.name));
-const p02 = figma.root.children.find(p => /^02/.test(p.name));
+// step 422 · mobil header (giris yapilmamis): logo isaretinin yanina FriendlyMatches yazisi, H4, 8 px
+const report = { done: [], errors: [], info: {} };
+async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
+const pageOf = re => figma.root.children.find(p => re.test(p.name));
+const p01 = pageOf(/^01/), p02 = pageOf(/^02/);
 await p01.loadAsync(); await p02.loadAsync();
 const r = n => Math.round(n);
-async function line(n, d) {
-  let s = '  '.repeat(d) + n.name + ' [' + n.type + '] ' + r(n.width) + 'x' + r(n.height) + ' @' + r(n.x) + ',' + r(n.y);
-  if (n.visible === false) s += ' HIDDEN';
-  if (n.layoutMode && n.layoutMode !== 'NONE') s += ' ' + n.layoutMode + ' gap=' + n.itemSpacing + ' pad=' + [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].join('/') + ' main=' + n.primaryAxisAlignItems;
-  if (n.layoutPositioning === 'ABSOLUTE') s += ' ABS';
-  if (n.type === 'TEXT') {
-    const st = typeof n.textStyleId === 'string' && n.textStyleId ? await figma.getStyleByIdAsync(n.textStyleId) : null;
-    s += ' "' + n.characters + '" style=' + (st ? st.name : '-');
+const set = p01.findOne(n => n.type === 'COMPONENT_SET' && n.name === 'Header');
+if (!set) throw new Error('Header seti bulunamadi');
+const main = set.children.find(v => v.name === 'Device=Mobile, State=Logged out');
+if (!main) throw new Error('varyant yok: ' + set.children.map(v => v.name).join(' | '));
+const logoOf = n => n.findOne(c => c.type === 'INSTANCE' && c.name === 'Logo');
+const navOf = n => (n.reactions || []).filter(x => (x.actions || []).some(a => a && !(a.type === 'NODE' && a.navigation === 'CHANGE_TO'))).map(x => ({ trigger: x.trigger, actions: x.actions }));
+let word;
+
+await step('wordmark', async () => {
+  const styles = await figma.getLocalTextStylesAsync();
+  const st = styles.find(s => s.name === 'Heading/H4');
+  if (!st) throw new Error('stil yok: Heading/H4');
+  const vars = await figma.variables.getLocalVariablesAsync();
+  const color = vars.find(v => v.name === 'color/text/primary');
+  const logo = logoOf(main);
+  if (!logo) throw new Error('Logo instance yok');
+  word = main.children.find(c => c.name === 'Wordmark');
+  if (!color) throw new Error('degisken yok: color/text/primary');
+  await figma.loadFontAsync(st.fontName);
+  if (!word) {
+    word = figma.createText();
+    await figma.loadFontAsync(word.fontName);
+    word.name = 'Wordmark';
+    main.appendChild(word);
+    word.layoutPositioning = 'ABSOLUTE';
   }
-  if (n.type === 'INSTANCE') { const m = await n.getMainComponentAsync(); if (m) s += ' <' + (m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ' / ' : '') + m.name + '>'; }
-  return s;
-}
-async function dump(n, d, max) {
-  out.push(await line(n, d));
-  if (d < max && 'children' in n && !/^(Logo|Icon|Flag)/.test(n.name)) for (const c of n.children) await dump(c, d + 1, max);
-}
+  await word.setTextStyleIdAsync(st.id);
+  word.textAutoResize = 'WIDTH_AND_HEIGHT';
+  word.characters = 'FriendlyMatches';
+  const c = color.resolveForConsumer(main).value;
+  word.fills = [figma.variables.setBoundVariableForPaint({ type: 'SOLID', color: { r: c.r, g: c.g, b: c.b } }, 'color', color)];
+  word.x = logo.x + logo.width + 8;
+  word.y = Math.round(logo.y + logo.height / 2 - word.height / 2);
+  word.constraints = { horizontal: 'MIN', vertical: 'CENTER' };
+  const f = word.fills[0].color;
+  report.info.wordmark = { size: r(word.width) + 'x' + r(word.height), at: r(word.x) + ',' + r(word.y), logo: r(logo.x) + ',' + r(logo.y) + ' ' + r(logo.width) + 'x' + r(logo.height), color: '#' + [f.r, f.g, f.b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('') };
+});
 
-out.push('## 01 componentleri');
-const comps = p01.findAll(n => (n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET')) && /^(header|navigation|logo)/i.test(n.name));
-for (const c of comps) {
-  if (/^logo/i.test(c.name)) {
-    out.push(c.name + ' [' + c.type + '] ' + (c.type === 'COMPONENT_SET' ? c.children.map(v => v.name + ' ' + r(v.width) + 'x' + r(v.height)).join(' | ') : r(c.width) + 'x' + r(c.height)));
-  } else await dump(c, 0, 3);
-}
+await step('instances', async () => {
+  if (!word) throw new Error('wordmark yok');
+  const list = await main.getInstancesAsync();
+  const out = { total: list.length, ok: 0, linked: 0, logoWithoutLink: 0, bad: [], gaps: {} };
+  for (const i of list) {
+    let top = i; while (top.parent && top.parent.type !== 'SECTION' && top.parent.type !== 'PAGE') top = top.parent;
+    const w = i.findOne(c => c.name === 'Wordmark');
+    const logo = logoOf(i);
+    const actions = i.findOne(c => c.name === 'Header actions');
+    if (!w || !logo || !actions) { out.bad.push(top.name + ': katman eksik'); continue; }
+    const links = navOf(logo);
+    if (links.length) { try { await w.setReactionsAsync(links); out.linked++; } catch (e) { out.bad.push(top.name + ': link ' + e.message); } }
+    else out.logoWithoutLink++;
+    const wb = w.absoluteBoundingBox, ab = actions.absoluteBoundingBox;
+    if (!wb || !ab) continue;
+    const gap = r(ab.x - wb.x - wb.width);
+    out.gaps[gap] = (out.gaps[gap] || 0) + 1;
+    if (gap < 8 || w.characters !== 'FriendlyMatches' || !w.visible) out.bad.push(top.name + ': gap=' + gap + ' "' + w.characters + '"');
+    else out.ok++;
+  }
+  report.info.instances = out;
+});
 
-out.push('## 02 mobil header kullanımı');
-const mobile = p02.children.find(n => n.name === 'Mobile');
-const screens = [];
-(function walk(n) { for (const c of n.children) { if (c.type === 'SECTION') walk(c); else if (c.type === 'FRAME' && r(c.width) === 390) screens.push(c); } })(mobile);
-const kinds = {}; const none = [];
-for (const s of screens) {
-  const h = s.findOne(n => n.type === 'INSTANCE' && /^(header|navigation)/i.test(n.name));
-  if (!h) { none.push(s.name); continue; }
-  const m = await h.getMainComponentAsync();
-  const logo = h.findOne(n => /^logo/i.test(n.name) && n.visible);
-  let key = h.name + ' <' + (m ? (m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ' / ' : '') + m.name : '?') + '>';
-  if (logo && logo.absoluteBoundingBox) {
-    const lb = logo.absoluteBoundingBox, hb = h.absoluteBoundingBox;
-    const right = h.findAll(n => n.visible && /^(Icon button|Avatar|Button|Language)/i.test(n.name) && n.absoluteBoundingBox && n.absoluteBoundingBox.x >= lb.x + lb.width);
-    const first = right.length ? Math.min.apply(null, right.map(n => n.absoluteBoundingBox.x)) : hb.x + hb.width;
-    key += ' logo=' + r(lb.width) + 'x' + r(lb.height) + ' x=' + r(lb.x - hb.x) + ' boşluk=' + r(first - lb.x - lb.width);
-  } else key += ' logo yok';
-  if (!kinds[key]) kinds[key] = { n: 0, ex: s.name };
-  kinds[key].n++;
-}
-out.push('ekran: ' + screens.length + ' · headersız: ' + none.length + (none.length ? ' (' + none.slice(0, 8).join('; ') + ')' : ''));
-for (const k in kinds) out.push(kinds[k].n + 'x ' + k + ' · ör. ' + kinds[k].ex);
-
-out.push('## "FriendlyMatches" genişliği');
-const styles = (await figma.getLocalTextStylesAsync()).filter(s => /^(Heading\/H[34]|Label\/(XLarge|Large))/.test(s.name));
-for (const st of styles) {
-  const t = figma.createText();
-  try {
-    await figma.loadFontAsync(t.fontName); await figma.loadFontAsync(st.fontName);
-    await t.setTextStyleIdAsync(st.id);
-    t.textAutoResize = 'WIDTH_AND_HEIGHT'; t.characters = 'FriendlyMatches';
-    out.push(st.name + ' (' + st.fontName.family + ' ' + st.fontName.style + ' ' + st.fontSize + '): ' + r(t.width) + 'x' + r(t.height));
-  } catch (e) { out.push(st.name + ': ' + e.message); } finally { t.remove(); }
-}
-return out;
+await step('check', async () => {
+  report.info.otherVariantsWithWordmark = set.children.filter(v => v !== main && v.findOne(c => c.name === 'Wordmark')).map(v => v.name);
+});
+return report;
