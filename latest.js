@@ -1,62 +1,115 @@
-// step 440 · Riverside sayfalarina Londra haritasi + 439'da bulunamayan uc oge icin olcum
-const report = { done: [], errors: [], info: {} };
+// step 441 · SALT OKUNUR: Ana sayfa M8 olcumu (hero gorunurlugu + arama alani), Web ve Mobile. Hicbir sey degistirmez.
+const report = { step: 441, done: [], errors: [], ekranlar: {}, hero: {}, arama: {}, set01: [] };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
-const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync();
-figma.skipInvisibleInstanceChildren = true;
-const short = s => String(s).replace(/ · (Desktop|Mobile)$/, ' [$1]');
-const plat = k => p02.children.find(n => n.type === 'SECTION' && n.name === k);
-const screens = []; for (const k of ['Web', 'Mobile']) for (const sec of plat(k).children) if (sec.type === 'SECTION') for (const f of sec.children) if (f.type === 'FRAME' && !/^(Flow|Note) /.test(f.name)) screens.push({ k: k, sec: sec.name, f: f });
-const shown = n => { let c = n; while (c && c.type !== 'PAGE') { if (c.type !== 'SECTION' && c.visible === false) return false; c = c.parent; } return true; };
-const path = (n, f) => { const a = []; let c = n; while (c && c.id !== f.id) { a.unshift(c.name); c = c.parent; } return a.slice(-4).join(' > '); };
-const imgs = n => 'fills' in n && Array.isArray(n.fills) && n.fills.some(p => p.type === 'IMAGE' && p.visible !== false);
+const pageOf = re => figma.root.children.find(p => re.test(p.name));
+const p01 = pageOf(/^01/), p02 = pageOf(/^02/);
+await p01.loadAsync(); await p02.loadAsync();
+const R = n => Math.round(n);
+const BB = n => n.absoluteBoundingBox;
+const cut = (s, k) => { s = String(s).replace(/\s+/g, ' '); return s.length > k ? s.slice(0, k) + '..' : s; };
+const hex = c => '#' + [c.r, c.g, c.b].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+const rel = (n, root) => { const b = BB(n), r = BB(root); return b ? R(b.width) + 'x' + R(b.height) + ' @' + R(b.x - r.x) + ',' + R(b.y - r.y) : '-'; };
+const visibleIn = (n, root) => { let c = n; while (c && c !== root) { if (c.visible === false) return false; c = c.parent; } return true; };
 
-await step('harita', async () => {
-  const out = { sayfa: [], degisen: 0, ornek: [], bulunamayan: [], digerGorsel: [] };
-  const img = await figma.createImageAsync('https://raw.githubusercontent.com/denizdumbak/fmatches-runner-scripts/main/img/map/harrow-v1.png');
-  for (const s of screens) {
-    if (!/Riverside/.test(s.f.name)) continue;
-    out.sayfa.push(short(s.f.name) + ' @' + s.sec);
-    let n = 0;
-    for (const x of s.f.findAll(y => imgs(y) && shown(y))) {
-      const p = path(x, s.f);
-      if (!/(^|> )(Map|Location|Event location)/i.test(p) || /photo|crest|avatar/i.test(x.name)) { const l = p + ' ' + Math.round(x.width) + 'x' + Math.round(x.height); if (out.digerGorsel.length < 8 && out.digerGorsel.indexOf(l) < 0) out.digerGorsel.push(l); continue; }
-      x.fills = x.fills.map(q => q.type === 'IMAGE' ? { type: 'IMAGE', imageHash: img.hash, scaleMode: 'FILL' } : q);
-      n++; out.degisen++;
-      if (out.ornek.length < 4) out.ornek.push(p + ' ' + Math.round(x.width) + 'x' + Math.round(x.height));
-    }
-    if (!n) out.bulunamayan.push(short(s.f.name));
+const screens = [];
+for (const pl of p02.children.filter(n => n.type === 'SECTION' && (n.name === 'Web' || n.name === 'Mobile'))) {
+  for (const sec of pl.children) {
+    if (sec.type !== 'SECTION' || !/^Home page/.test(sec.name)) continue;
+    for (const f of sec.children) if (f.type === 'FRAME' && /^Home /.test(f.name)) screens.push({ plat: pl.name, sec: sec.name, f });
   }
-  report.info.harita = out;
-});
+}
 
-await step('olcum bayrak', async () => {
+async function paint(n) {
   const out = [];
-  for (const id of ['1080:57200', '1080:58637']) {
-    const f = await figma.getNodeByIdAsync(id); if (!f) { out.push(id + ' yok'); continue; }
-    const o = { sayfa: short(f.name), bolum: f.parent.name, satir: [] };
-    for (const t of f.findAll(n => n.type === 'TEXT' && /England|Germany/.test(n.characters) && shown(n)).slice(0, 5)) {
-      let box = t.parent; if (box.findAll(n => n.type === 'INSTANCE' || imgs(n)).length === 0) box = box.parent;
-      const near = [];
-      for (const n of box.findAll(y => (y.type === 'INSTANCE' || /flag/i.test(y.name) || imgs(y)) && shown(y)).slice(0, 4)) { let m = null; if (n.type === 'INSTANCE') m = await n.getMainComponentAsync(); near.push(n.type + ' ' + n.name + (m ? ' = ' + m.name : '')); }
-      o.satir.push({ metin: t.characters, yol: path(t, f), yakin: near });
-    }
-    out.push(o);
+  if (!('fills' in n) || n.fills === figma.mixed) return out;
+  for (const p of n.fills) {
+    if (p.visible === false) continue;
+    const op = p.opacity === undefined ? 1 : Math.round(p.opacity * 100) / 100;
+    if (p.type === 'SOLID') out.push(hex(p.color) + (op < 1 ? ' a' + op : ''));
+    else if (/GRADIENT/.test(p.type)) out.push('grad a' + op + ' [' + p.gradientStops.map(s => Math.round(s.position * 100) + '%:' + Math.round(s.color.a * 100) / 100).join(' ') + ']');
+    else out.push(p.type + ' ' + (p.scaleMode || '') + (op < 1 ? ' a' + op : ''));
   }
-  report.info.bayrak = out;
+  return out;
+}
+
+async function line(n, root) {
+  let s = n.type.slice(0, 4) + ' ' + cut(n.name, 32) + ' ' + rel(n, root);
+  if ('layoutMode' in n && n.layoutMode !== 'NONE') s += ' ' + n.layoutMode.slice(0, 1) + ' gap' + R(n.itemSpacing) + ' pad' + [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].map(R).join('/');
+  if (n.opacity !== undefined && n.opacity < 1) s += ' op' + Math.round(n.opacity * 100) / 100;
+  if (n.type === 'TEXT') {
+    let style = '?';
+    if (n.textStyleId && n.textStyleId !== figma.mixed) { const st = await figma.getStyleByIdAsync(n.textStyleId); if (st) style = st.name; }
+    s += ' "' + cut(n.characters, 50) + '" [' + style + ']';
+  }
+  if (n.type === 'INSTANCE') {
+    const m = await n.getMainComponentAsync();
+    if (m) s += ' <' + cut(m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ': ' + m.name : m.name, 60) + '>';
+  }
+  const f = await paint(n);
+  if (f.length && n.type !== 'TEXT') s += ' ' + f.join(' + ');
+  return s;
+}
+
+async function tree(n, root, depth, out, max) {
+  if (out.length >= max || n.visible === false) return;
+  out.push('  '.repeat(depth) + await line(n, root));
+  if (depth >= 4 || !('children' in n)) return;
+  if (/^(Flag|Club crest|Icon|Logo|Pitch|Silhouette|Social)/.test(n.name)) return;
+  for (const c of n.children) await tree(c, root, depth + 1, out, max);
+}
+
+await step('ekran bloklari', async () => {
+  for (const x of screens) {
+    const fold = x.plat === 'Web' ? 900 : 844;
+    report.ekranlar[x.plat + ' · ' + x.f.name] = {
+      boyut: R(x.f.width) + 'x' + R(x.f.height),
+      katSiniri: fold,
+      bloklar: x.f.children.filter(c => c.visible !== false).map(c => {
+        const y = R(BB(c).y - BB(x.f).y), h = R(BB(c).height);
+        return cut(c.name, 32) + ' y' + y + ' h' + h + (y >= fold ? ' (ilk ekranda yok)' : y + h > fold ? ' (ilk ekranda ' + (fold - y) + ' px)' : '');
+      })
+    };
+  }
 });
 
-await step('olcum mobil menu', async () => {
-  const f = await figma.getNodeByIdAsync('688:25569'); if (!f) throw new Error('menu yok');
-  const box = f.findOne(n => n.name === 'Account actions');
-  const o = { sayfa: short(f.name), genislik: Math.round(f.width), kutu: box ? [Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)] : null, dugme: [] };
-  if (box) for (const b of box.children) o.dugme.push({ ad: b.name, x: Math.round(b.x), w: Math.round(b.width), h: Math.round(b.height), gorunur: b.visible, yerlesim: b.layoutMode, hiza: b.primaryAxisAlignItems, dolgu: Array.isArray(b.fills) ? b.fills.filter(p => p.visible !== false).length : '?', kenar: Array.isArray(b.strokes) ? b.strokes.filter(p => p.visible !== false).length : '?', ic: 'children' in b ? b.children.filter(c => c.visible).map(c => c.type + ' ' + c.name + ' x' + Math.round(c.x) + ' w' + Math.round(c.width)) : [] });
-  report.info.menu = o;
+await step('hero agaci', async () => {
+  for (const x of screens.filter(s => /^Home \/ Main · /.test(s.f.name))) {
+    const hero = x.f.children.find(c => /hero/i.test(c.name));
+    if (!hero) { report.hero[x.plat] = 'hero bulunamadi'; continue; }
+    const out = [];
+    await tree(hero, x.f, 0, out, x.plat === 'Web' ? 55 : 40);
+    report.hero[x.plat] = out;
+  }
 });
 
-await step('olcum mesaj', async () => {
-  const f = await figma.getNodeByIdAsync('729:27057'); if (!f) throw new Error('mesaj listesi yok');
-  const o = { sayfa: f.name, bolum: f.parent.name, metin: [] };
-  for (const t of f.findAll(n => n.type === 'TEXT' && /Dec|Nov|Yesterday|^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$|^\d{1,2}[:.]\d\d$/.test(n.characters) && shown(n))) o.metin.push(t.characters.slice(0, 40) + ' | ' + path(t, f));
-  report.info.mesaj = o;
+await step('arama katmanlari', async () => {
+  for (const x of screens.filter(s => /^Home \/ Main · /.test(s.f.name))) {
+    const hits = x.f.findAll(n => (/search/i.test(n.name) || (n.type === 'TEXT' && /search/i.test(n.characters))) && visibleIn(n, x.f));
+    const out = [];
+    for (const n of hits.slice(0, 16)) {
+      const chain = [];
+      let c = n.parent;
+      while (c && c !== x.f) { chain.unshift(cut(c.name, 20)); c = c.parent; }
+      let go = '';
+      for (const r of (n.reactions || [])) for (const a of (r.actions || [])) {
+        if (a && a.type === 'NODE' && a.navigation !== 'CHANGE_TO' && a.destinationId) { const d = await figma.getNodeByIdAsync(a.destinationId); go = ' -> ' + (d ? d.name : 'KIRIK'); }
+      }
+      out.push((await line(n, x.f)) + go + ' | ' + chain.join(' > '));
+    }
+    report.arama[x.plat] = { toplam: hits.length, liste: out };
+  }
 });
+
+await step('01 header ve hero setleri', async () => {
+  const sets = p01.findAll(n => (n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET')) && /^(Header|Navigation|Hero slide|Search)/i.test(n.name));
+  for (const s of sets) {
+    const v = s.type === 'COMPONENT_SET' ? s.children : [s];
+    report.set01.push(s.name + ' (' + v.length + '): ' + v.slice(0, 8).map(c => {
+      const q = c.findOne(n => /search/i.test(n.name));
+      return c.name + ' ' + R(c.width) + 'x' + R(c.height) + (q ? ' [' + cut(q.name, 18) + ' ' + R(q.width) + 'x' + R(q.height) + ']' : '');
+    }).join(' ; '));
+  }
+});
+
+report.taranan = screens.map(s => s.plat + ' · ' + s.f.name);
 return report;
