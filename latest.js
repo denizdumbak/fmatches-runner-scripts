@@ -1,120 +1,142 @@
-// step 430 · tarihler 1 Aralik gorusmelerine gore: etkinlik satirlari, ticker, aralik takvimi, Berlin/Riverside Winter Cup, 7 months left
+// step 431 · metin ve gorunum hatalari: cift uyruk, upcoming sayaci, Clients basligi, bildirim rozeti, menude secili sayfa, kisi rolleri, mobil serit, stat kartlari
 const report = { done: [], errors: [], info: {} };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const p01 = figma.root.children.find(p => /^01/.test(p.name)), p02 = figma.root.children.find(p => /^02/.test(p.name));
 await p01.loadAsync(); await p02.loadAsync();
 figma.skipInvisibleInstanceChildren = false;
+const R = n => Math.round(n);
 const cut = (s, k) => { s = String(s).replace(/\s+/g, ' '); return s.length > k ? s.slice(0, k) + '..' : s; };
 const ancestors = n => { const a = []; let c = n; while (c && c.type !== 'PAGE') { a.push(c); c = c.parent; } return a; };
 const archived = n => ancestors(n).some(c => /Archive/i.test(c.name));
 const shown = n => ancestors(n).every(c => c.type === 'SECTION' || c.visible !== false);
-const screenName = n => { const a = ancestors(n); for (let i = 0; i < a.length; i++) if (/ · (Desktop|Mobile)$/.test(a[i].name) && a[i].type === 'FRAME') return a[i].name; return a.length ? a[a.length - 1].name : '?'; };
+const screenOf = n => ancestors(n).find(c => c.type === 'FRAME' && / · (Desktop|Mobile)$/.test(c.name)) || null;
+const screenName = n => { const s = screenOf(n); if (s) return s.name; const a = ancestors(n); return a.length ? a[a.length - 1].name : '?'; };
 const texts = pg => pg.findAllWithCriteria({ types: ['TEXT'] }).filter(t => !archived(t));
+const both = () => texts(p01).concat(texts(p02));
 async function loadFonts(t) { if (t.fontName !== figma.mixed) await figma.loadFontAsync(t.fontName); else for (const f of t.getRangeAllFontNames(0, t.characters.length)) await figma.loadFontAsync(f); }
-async function setText(t, next) {
-  await loadFonts(t);
-  const old = t.characters; if (old === next) return false;
-  let a = 0; while (a < old.length && a < next.length && old[a] === next[a]) a++;
-  let b = 0; while (b < old.length - a && b < next.length - a && old[old.length - 1 - b] === next[next.length - 1 - b]) b++;
-  const ins = next.slice(a, next.length - b), del = old.length - a - b;
-  if (ins.length) t.insertCharacters(a, ins, a > 0 ? 'BEFORE' : 'AFTER');
-  if (del) t.deleteCharacters(a + ins.length, a + ins.length + del);
-  if (t.characters !== next) t.characters = next;
-  return true;
-}
-const D = '\u2013';
-const norm = s => s.replace(/\s*[\u2013-]\s*/g, '-').trim();
-const range = (orig, v) => v.replace('~', /\s[\u2013-]\s/.test(orig) || !/[\u2013-]/.test(orig) ? ' ' + D + ' ' : D);
-const EXACT = {
-  '17-25 Oct': '5~13 Dec', '23-25 Oct': '11~13 Dec', '24-25 Oct': '12~13 Dec', '25-26 Oct': '13~14 Dec', '2-6 Nov': '21~25 Dec',
-  '17 Oct': '5 Dec', '18 Oct': '6 Dec', '24 Oct': '12 Dec', '1 Nov': '20 Dec', '8 Nov': '27 Dec', '22 Nov': '10 Jan',
-  '6-10 Dec': '24~28 Jan', '28-29 Nov': '12~13 Dec', '2 Dec': '16 Dec', '9 Nov': '14 Dec', '5-7 Dec': '19~21 Dec'
-};
-const rx = s => new RegExp(s.replace(/[.]/g, '\\.').replace(/ ~ /g, '\\s*[\\u2013-]\\s*'), 'g');
-const SUB = [
-  ['14 ~ 15 Nov', '5 ' + D + ' 6 Dec'], ['16 ~ 17 Nov', '7 ' + D + ' 8 Dec'], ['19 ~ 20 Nov', '10 ' + D + ' 11 Dec'], ['21 ~ 22 Nov', '12 ' + D + ' 13 Dec'], ['14 ~ 22 Nov', '5 ' + D + ' 13 Dec'],
-  ['Sat 8 ~ Sun 9 Nov', 'Sat 12 ' + D + ' Sun 13 Dec'], ['Sat 8 Nov', 'Sat 12 Dec'], ['Sun 9 Nov', 'Sun 13 Dec'], ['Sat 15 Nov', 'Sat 19 Dec'],
-  ['Saturday 17 October', 'Saturday 5 December'], ['October 2026', 'December 2026'], ['Fri 23 Oct', 'Fri 11 Dec'], ['on 23 Oct', 'on 11 Dec'],
-  ['14.11.2026', '05.12.2026'], ['22.11.2026', '13.12.2026'], ['8 months left', '7 months left'], ['Autumn Friendly Cup', 'Winter Friendly Cup'], ['Autumn Cup', 'Winter Cup']
-].map(p => [rx(p[0]), p[1]]);
-const FINISHED = [['14 ~ 15 Nov', '3 ' + D + ' 4 Oct'], ['16 ~ 17 Nov', '5 ' + D + ' 6 Oct'], ['19 ~ 20 Nov', '8 ' + D + ' 9 Oct'], ['21 ~ 22 Nov', '10 ' + D + ' 11 Oct'], ['14 ~ 22 Nov', '3 ' + D + ' 11 Oct']].map(p => [rx(p[0]), p[1]]);
-const BADGE = {
-  'Football Cup': ['DEC', '5'], 'Elite Neon Cup': ['DEC', '11'], 'Kaazi Cup': ['DEC', '12'], 'Lisbon Football Youth Cup': ['DEC', '13'],
-  'Riverside Autumn Cup': ['DEC', '5'], 'Riverside Winter Cup': ['DEC', '5'], 'Northgate Athletic open trial': ['DEC', '5'], 'Harbour City vs Coastal United': ['DEC', '5'],
-  'Berlin Autumn Cup': ['DEC', '5'], 'Berlin Winter Cup': ['DEC', '5'], 'Riverside Open Trial': ['DEC', '27'], 'Riverside v Northgate': ['JAN', '10'], 'Riverside Winter Camp': ['JAN', '24'],
-  'Harbour City Cup': ['DEC', '12'], 'Riverside Spring Match': ['DEC', '16'], 'Coastal United Friendly': ['DEC', '14'], 'Havelblick Youth Cup': ['DEC', '19']
-};
+async function setText(t, next) { if (t.characters === next) return false; await loadFonts(t); t.characters = next; return true; }
+const count = (o, k) => { o[k] = (o[k] || 0) + 1; };
+const within = (n, hops, test) => { let r = n.parent; for (let i = 0; i < hops && r && r.type !== 'PAGE' && r.type !== 'SECTION' && r !== screenOf(n); i++) { const hit = r.findOne(x => x.type === 'TEXT' && test(x.characters)); if (hit) return { box: r, hit: hit }; r = r.parent; } return null; };
 
-await step('tarih rozetleri', async () => {
-  const out = { degisen: {}, eslesmeyen: [] };
-  for (const pg of [p01, p02]) {
-    for (const t of texts(pg)) {
-      if (!/^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/.test(t.characters)) continue;
-      try {
-        const day = t.parent.children.find(c => c.type === 'TEXT' && c !== t && /^\d{1,2}$/.test(c.characters.trim())); if (!day) continue;
-        let row = t.parent, title = null;
-        for (let hop = 0; hop < 4 && row && row.type !== 'PAGE' && row.type !== 'SECTION' && !title; hop++) { const hit = row.findAll(x => x.type === 'TEXT' && BADGE[x.characters.trim()] && shown(x)); if (hit.length === 1) title = hit[0].characters.trim(); if (hit.length > 1) break; row = row.parent; }
-        const target = title ? BADGE[title] : [t.characters, String(Number(day.characters))];
-        const m = await setText(t, target[0]), d = await setText(day, target[1]);
-        if (m || d) { const k = (title || 'basta sifir') + ' > ' + target.join(' '); out.degisen[k] = (out.degisen[k] || 0) + 1; }
-        if (!title && /^(OCT|NOV)$/.test(target[0]) && shown(t) && out.eslesmeyen.length < 10) out.eslesmeyen.push(screenName(t) + ' ' + target.join(' '));
-      } catch (e) { report.errors.push('rozet ' + screenName(t) + ': ' + e.message); }
-    }
-  }
-  report.info.rozetler = out;
-});
-
-await step('tarih metinleri', async () => {
+await step('cift uyruk', async () => {
   const out = {};
-  for (const pg of [p01, p02]) {
-    for (const t of texts(pg)) {
-      const old = t.characters; const fin = /Finished/.test(screenName(t));
-      let next = old;
-      if (fin) { for (const p of FINISHED) next = next.replace(p[0], p[1]); next = next.replace(rx('8 months left'), '7 months left'); }
-      else if (EXACT[norm(old)]) next = range(old, EXACT[norm(old)]);
-      else for (const p of SUB) next = next.replace(p[0], p[1]);
-      if (next === old) continue;
-      try { await setText(t, next); const k = cut(old, 40) + ' > ' + cut(next, 40); out[k] = (out[k] || 0) + 1; }
-      catch (e) { report.errors.push('metin ' + screenName(t) + ' "' + cut(old, 30) + '": ' + e.message); }
-    }
+  for (const t of texts(p02).concat(texts(p01))) {
+    const v2 = t.parent; if (!v2 || v2.name !== 'Value 2' || !shown(t)) continue;
+    const first = v2.parent.findOne(x => x.type === 'TEXT' && x.parent.name === 'Value');
+    if (first && first.characters === t.characters) { v2.visible = false; count(out, screenName(t) + ' ' + t.characters); }
   }
-  report.info.metinler = Object.keys(out).map(k => k + '  [' + out[k] + ']');
+  report.info.ciftUyruk = out;
 });
 
-await step('aralik takvimi', async () => {
-  const cals = p02.findAll(n => n.name === 'Month grid' && /Calendar view/.test(screenName(n)));
-  const COUNT = { 5: 3, 9: 1, 11: 1, 12: 2, 13: 1, 16: 2, 19: 2, 22: 1, 27: 1, 30: 1 };
-  const seq = [{ d: 30, off: true }]; for (let d = 1; d <= 31; d++) seq.push({ d: d }); for (let d = 1; d <= 3; d++) seq.push({ d: d, off: true });
-  const out = [];
-  for (const g of cals) {
-    const cells = []; for (const w of g.children) if (/^Week \d/.test(w.name)) for (const c of w.children) cells.push(c);
-    if (cells.length !== 35) { report.errors.push(screenName(g) + ': hucre sayisi ' + cells.length); continue; }
-    const states = cells.map(c => c.variantProperties ? c.variantProperties.State : '');
-    const sel = states.find(s => s && s !== 'Default' && s !== 'Muted');
-    const row = { ekran: screenName(g), secili: sel || 'yok', isaretsiz: [], gunler: '' };
-    for (let i = 0; i < 35; i++) {
-      const c = cells[i], s = seq[i];
-      const want = s.off ? 'Muted' : (s.d === 5 && sel ? sel : 'Default');
-      if (c.variantProperties && c.variantProperties.State !== want) c.setProperties({ State: want });
-      const label = c.findOne(x => x.type === 'TEXT' && x.name === 'Day'); if (label) await setText(label, String(s.d));
-      const n = s.off ? 0 : (COUNT[s.d] || 0);
-      const ev = c.findOne(x => x.name === 'Events');
-      if (ev) { ev.visible = n > 0; if (n > 0) { const cnt = ev.findOne(x => x.type === 'TEXT'); if (cnt) await setText(cnt, n + (n > 1 ? ' events' : ' event')); } }
-      else if (n > 0) row.isaretsiz.push(s.d);
-      try { c.name = 'Day ' + s.d; } catch (e) {}
-    }
-    row.gunler = cells.map(c => { const l = c.findOne(x => x.type === 'TEXT' && x.name === 'Day'); const ev = c.findOne(x => x.name === 'Events'); return (l ? l.characters : '?') + (ev && ev.visible ? '*' : '') + (c.variantProperties && c.variantProperties.State !== 'Default' ? '(' + c.variantProperties.State.slice(0, 1) + ')' : ''); }).join(' ');
-    out.push(row);
+await step('upcoming sayaci', async () => {
+  const out = {};
+  for (const t of texts(p02)) {
+    if (!/^2 clubs · since 2021$/.test(t.characters)) continue;
+    const hit = within(t, 3, s => s === 'Upcoming events' || s === 'Tenants' || s === 'Career');
+    if (hit && hit.hit.characters === 'Upcoming events') { await setText(t, '2 upcoming'); count(out, screenName(t)); }
   }
-  report.info.takvim = out.length ? out : 'takvim bulunamadi';
+  report.info.upcoming = out;
 });
 
-await step('kontrol', async () => {
+await step('Clients basligi', async () => {
+  const out = {};
+  for (const t of both()) {
+    if (t.characters !== 'Qualification') continue;
+    let row = t.parent; for (let i = 0; i < 3 && row && !/^(Person|State=|Device=)/.test(row.name); i++) row = row.parent;
+    if (!row || row.type === 'PAGE') continue;
+    const clients = row.findOne(x => x.type === 'TEXT' && /^\d+ clients$/.test(x.characters) && shown(x));
+    if (clients && row.findAll(x => x.type === 'TEXT' && x.characters === 'Qualification').length === 1) { await setText(t, 'Clients'); count(out, screenName(t)); }
+  }
+  report.info.clients = out;
+});
+
+await step('bildirim rozeti', async () => {
+  const out = { degisen: 0, kalan3: 0 };
+  const isBadge = t => ancestors(t).slice(1, 4).some(c => /Icon button · Notifications/.test(c.name));
+  for (const t of both()) if (t.characters === '3' && isBadge(t)) { await setText(t, '2'); out.degisen++; }
+  for (const t of both()) if (t.characters === '3' && isBadge(t) && shown(t)) out.kalan3++;
+  report.info.rozet = out;
+});
+
+await step('menude secili sayfa', async () => {
+  const out = {}; let green = null, dark = null;
+  const key = t => { const p = t.fills !== figma.mixed && t.fills[0] && t.fills[0].color; return p ? [p.r, p.g, p.b].map(v => ('0' + R(v * 255).toString(16)).slice(-2)).join('') : '?'; };
+  const navs = [];
+  for (const f of p02.findAll(n => n.type === 'FRAME' && / · Desktop$/.test(n.name) && screenOf(n) === n)) {
+    const links = f.findOne(n => n.name === 'Navigation links' && shown(n)); if (!links) continue;
+    const items = {}; for (const t of links.findAll(x => x.type === 'TEXT')) items[t.characters] = t;
+    const ev = items['Events calendar'], db = items['Football database']; if (!ev || !db) continue;
+    if (key(ev) === '0a783a') green = green || ev; if (key(ev) === '111613') dark = dark || ev;
+    navs.push({ f: f, ev: ev, db: db });
+  }
+  if (!green || !dark) throw new Error('referans renk bulunamadi');
+  const paint = async (t, ref) => { await loadFonts(t); if (ref.fillStyleId && ref.fillStyleId !== figma.mixed) await t.setFillStyleIdAsync(ref.fillStyleId); else t.fills = ref.fills; };
+  const G = { fills: green.fills, fillStyleId: green.fillStyleId }, K = { fills: dark.fills, fillStyleId: dark.fillStyleId };
+  for (const n of navs) {
+    const name = n.f.name;
+    const wantEv = /^Events /.test(name) || /Events calendar|^Map /.test(name) && key(n.ev) === '0a783a';
+    const wantDb = /^(Profiles|Clubs|Facilities|Search) /.test(name);
+    const none = /^(Messenger|Notifications|Contacts|Settings|Shortlists|Signup|System) /.test(name);
+    if (!wantEv && key(n.ev) === '0a783a') { await paint(n.ev, K); count(out, 'Events kapatildi: ' + name.split(' / ')[0]); }
+    if (wantDb && key(n.db) !== '0a783a') { await paint(n.db, G); count(out, 'Database acildi: ' + name.split(' / ')[0]); }
+    if (none && key(n.db) === '0a783a') { await paint(n.db, K); count(out, 'Database kapatildi: ' + name.split(' / ')[0]); }
+  }
+  report.info.menu = out;
+});
+
+await step('kisi rolleri', async () => {
+  const out = {};
+  const RULES = [
+    ['Tom Reilly', /^Manager · Riverside FC$/, 'Head coach · Riverside FC'],
+    ['Sofia Lindqvist', /^Intermediary · (Lindqvist Sports|Northgate Athletic)$/, 'Intermediary · Northline Sports Agency'],
+    ['Ana Ferreira', /^Referee · (Lisbon|Berlin) FA$/, 'Referee']
+  ];
+  for (const t of both()) {
+    if (t.characters === 'Northline Sports Management') { await setText(t, 'Northline Sports Agency'); count(out, 'Northline Sports Agency'); continue; }
+    for (const r of RULES) { if (!r[1].test(t.characters)) continue; if (within(t, 3, s => s === r[0])) { await setText(t, r[2]); count(out, r[0] + ' > ' + r[2]); } }
+  }
   const left = {};
-  for (const pg of [p01, p02]) for (const t of texts(pg)) {
-    if (!shown(t) || !/\b(Oct|Nov|OCT|NOV|October|November)\b|Autumn|8 months|\.1[01]\.2026/.test(t.characters)) continue;
-    const k = cut(t.characters, 60); const o = left[k] || (left[k] = { n: 0, e: screenName(t) }); o.n++;
+  for (const t of texts(p02)) if (shown(t) && /(Manager · Riverside|Lindqvist Sports|Northline Sports Management| FA$)/.test(t.characters)) count(left, cut(t.characters, 50) + ' @ ' + screenName(t));
+  report.info.roller = { degisen: out, kalan: Object.keys(left).slice(0, 12) };
+});
+
+await step('mobil serit', async () => {
+  const SHORT = 'The global football platform: verified profiles, friendly matches and direct chat. Join for free!';
+  const out = [];
+  const tickers = p01.findAll(n => n.type === 'COMPONENT' && n.parent && n.parent.name === 'Ticker' && /Mobile/.test(n.name) && /Visitor/.test(n.name))
+    .concat(p02.findAll(n => n.type === 'INSTANCE' && n.name === 'Ticker' && n.width < 500 && n.variantProperties && /Visitor/.test(n.variantProperties.Role || '')));
+  const seen = {};
+  for (const k of tickers) {
+    for (const t of k.findAll(x => x.type === 'TEXT' && shown(x) && x.characters.length > 40)) {
+      const before = R(t.height);
+      if (/global football platform/i.test(t.characters)) await setText(t, SHORT);
+      const row = k.type + ' ' + (k.type === 'COMPONENT' ? k.name : screenName(k).split(' / ')[0]) + ': serit ' + R(k.height) + ', metin ' + before + ' > ' + R(t.height);
+      if (!seen[row]) { seen[row] = true; out.push(row + (t.height > k.height ? ' TASIYOR "' + cut(t.characters, 90) + '"' : '')); }
+    }
   }
-  report.info.kalan = Object.keys(left).slice(0, 25).map(k => k + '  [' + left[k].n + ': ' + left[k].e + ']');
+  report.info.serit = out.slice(0, 16);
+});
+
+await step('stat kartlari', async () => {
+  const out = {};
+  for (const row of p02.findAll(n => n.name === 'Stat cards' && n.width < 500)) {
+    const cards = row.children.filter(c => /^Stat card/.test(c.name)); if (!cards.length) continue;
+    const h = Math.max.apply(null, cards.map(c => c.height));
+    for (const c of cards) if (c.height < h) { c.layoutSizingVertical = 'FIXED'; c.resize(c.width, h); }
+    count(out, cards.map(c => R(c.height)).join('/'));
+  }
+  report.info.statKart = out;
+});
+
+await step('tarih dogrulama', async () => {
+  const rows = {}, jan = {};
+  for (const t of texts(p02)) {
+    if (!shown(t) || !screenOf(t)) continue;
+    if (t.characters === '10 Jan') count(jan, screenName(t));
+    if (!/^(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)$/.test(t.characters)) continue;
+    let r = t.parent; for (let i = 0; i < 3 && r.findAll(x => x.type === 'TEXT' && shown(x)).length < 4; i++) r = r.parent;
+    const s = r.findAll(x => x.type === 'TEXT' && shown(x)).map(x => x.characters); count(rows, cut([s[0], s[1], s[2], s[s.length - 1]].join(' | '), 90));
+  }
+  report.info.tarihKontrol = { satirlar: Object.keys(rows), onJan: jan };
 });
 return report;
