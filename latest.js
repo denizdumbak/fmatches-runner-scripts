@@ -63,4 +63,4 @@ for (const st of styles) {
     out.push(st.name + ' (' + st.fontName.family + ' ' + st.fontName.style + ' ' + st.fontSize + '): ' + r(t.width) + 'x' + r(t.height));
   } catch (e) { out.push(st.name + ': ' + e.message); } finally { t.remove(); }
 }
-return out.join('\n');
+return out;
