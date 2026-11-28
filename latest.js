@@ -54,7 +54,7 @@ await step('mesaj tarihleri', async () => {
     for (const t of s.f.findAll(n => n.type === 'TEXT' && /\bDec\b/.test(n.characters) && shown(n))) {
       if (inChrome(t, s.f)) continue;
       if (!/^\d{1,2} Dec$/.test(t.characters)) { const l = cut(t.characters, 60); if (out.digerAralik.indexOf(l) < 0 && out.digerAralik.length < 8) out.digerAralik.push(l); continue; }
-      const old = t.characters; await loadFonts(t); t.characters = '23 Nov'; out.degisen[old] = (out.degisen[old] || 0) + 1;
+      const old = t.characters; await loadFonts(t); t.characters = '20 Nov'; out.degisen[old] = (out.degisen[old] || 0) + 1;
     }
   }
   report.info.mesaj = out;
