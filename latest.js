@@ -67,6 +67,6 @@ await step('aciklamalar', async () => {
 
 await step('kontrol', async () => {
   const empty = comps.filter(c => !(c.description || '').trim());
-  report.info.kontrol = { toplam: comps.length, aciklamasiz: empty.length, adlar: empty.map(c => c.name).slice(0, 30), uzunTire: comps.filter(c => (c.description || '').indexOf('—') >= 0).map(c => c.name) };
+  report.info.kontrol = { toplam: comps.length, aciklamasiz: empty.length, adlar: empty.map(c => c.name).slice(0, 30), uzunTire: comps.filter(c => (c.description || '').indexOf(String.fromCharCode(0x2014)) >= 0).map(c => c.name) };
 });
 return report;
