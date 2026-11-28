@@ -1,49 +1,66 @@
-// step 420 · ideal giris: Log in gonder dugmesi Wrong password yerine Own profile'a (hata ekrani dosyada kalir); tur yollari yeniden olculur
-const report = { done: [], errors: [], info: {} };
-async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
-const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync();
-const plats = { Web: p02.children.find(n => n.type === 'SECTION' && n.name === 'Web'), Mobile: p02.children.find(n => n.type === 'SECTION' && n.name === 'Mobile') };
-const dev = { Web: 'Desktop', Mobile: 'Mobile' };
-const actsOf = r => (r.actions || (r.action ? [r.action] : [])).filter(a => a && a.type === 'NODE' && a.navigation !== 'CHANGE_TO' && a.destinationId);
-const hasNav = n => { try { return !!(n.reactions && n.reactions.some(r => actsOf(r).length)); } catch (e) { return false; } };
-const nav = dest => ({ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'NODE', destinationId: dest.id, navigation: 'NAVIGATE', transition: { type: 'SMART_ANIMATE', easing: { type: 'EASE_OUT' }, duration: 0.3 }, preserveScrollPosition: false, resetVideoPosition: false }] });
-const topOf = n => { let c = n; while (c && c.parent && c.parent.type !== 'SECTION' && c.parent.type !== 'PAGE') c = c.parent; return c; };
-const tapTarget = (t, frame) => { const p = t.parent; return (p && p.id !== frame.id && (p.type === 'FRAME' || p.type === 'INSTANCE' || p.type === 'COMPONENT') && p.children.length <= 3) ? p : t; };
-const short = s => s.replace(/ · (Desktop|Mobile)$/, '');
-const under = (n, re) => { let c = n.parent; while (c) { if (re.test(c.name)) return true; c = c.parent; } return false; };
-const screens = {};
-for (const key of ['Web', 'Mobile']) { screens[key] = {}; plats[key].findAll(n => n.type === 'FRAME' && n.parent && n.parent.type === 'SECTION' && n.parent !== plats[key]).forEach(f => { screens[key][f.name] = f; }); }
-const scr = (key, name) => screens[key][name + ' · ' + dev[key]] || null;
-
-await step('Log in -> Own profile', async () => {
-  const out = [];
-  for (const key of ['Web', 'Mobile']) {
-    const lg = scr(key, 'Log in'), own = scr(key, 'Profiles / Player / Own profile'); if (!lg || !own) { report.errors.push(key + ': Log in ya da Own profile yok'); continue; }
-    const texts = lg.findAll(n => n.type === 'TEXT' && /^Log in$/.test(n.characters) && !under(n, /^(Navigation|Header|Footer|Ticker)/i));
-    if (texts.length !== 1) { report.errors.push(key + ' Log in gonder dugmesi: ' + texts.length + ' aday, degistirilmedi'); continue; }
-    const el = tapTarget(texts[0], lg); const dests = [];
-    for (const r of (el.reactions || [])) for (const a of actsOf(r)) { const d = await figma.getNodeByIdAsync(a.destinationId); dests.push(d ? d.name : 'silinmis'); }
-    if (dests.length && !dests.every(d => d.indexOf('Log in / Wrong password') === 0 || d === 'silinmis' || d.indexOf('Profiles / Player / Own profile') === 0)) { report.errors.push(key + ' Log in dugmesi baska ekrana bagli (' + dests.join(', ') + '), degistirilmedi'); continue; }
-    await el.setReactionsAsync((el.reactions || []).filter(r => !actsOf(r).length).concat([nav(own)]));
-    out.push(key + ': Log in (' + el.name + ') ' + (dests.length ? dests.map(short).join(', ') : 'baglantisiz') + ' -> ' + short(own.name));
+// step 421 · inspect: mobile header (salt okunur, kalıcı değişiklik yok)
+const out = [];
+const p01 = figma.root.children.find(p => /^01/.test(p.name));
+const p02 = figma.root.children.find(p => /^02/.test(p.name));
+await p01.loadAsync(); await p02.loadAsync();
+const r = n => Math.round(n);
+async function line(n, d) {
+  let s = '  '.repeat(d) + n.name + ' [' + n.type + '] ' + r(n.width) + 'x' + r(n.height) + ' @' + r(n.x) + ',' + r(n.y);
+  if (n.visible === false) s += ' HIDDEN';
+  if (n.layoutMode && n.layoutMode !== 'NONE') s += ' ' + n.layoutMode + ' gap=' + n.itemSpacing + ' pad=' + [n.paddingTop, n.paddingRight, n.paddingBottom, n.paddingLeft].join('/') + ' main=' + n.primaryAxisAlignItems;
+  if (n.layoutPositioning === 'ABSOLUTE') s += ' ABS';
+  if (n.type === 'TEXT') {
+    const st = typeof n.textStyleId === 'string' && n.textStyleId ? await figma.getStyleByIdAsync(n.textStyleId) : null;
+    s += ' "' + n.characters + '" style=' + (st ? st.name : '-');
   }
-  report.info.loginLinks = out;
-});
+  if (n.type === 'INSTANCE') { const m = await n.getMainComponentAsync(); if (m) s += ' <' + (m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ' / ' : '') + m.name + '>'; }
+  return s;
+}
+async function dump(n, d, max) {
+  out.push(await line(n, d));
+  if (d < max && 'children' in n && !/^(Logo|Icon|Flag)/.test(n.name)) for (const c of n.children) await dump(c, d + 1, max);
+}
 
-const tour = ['Log in', 'Profiles / Player / Own profile', 'Profiles / Player / Own profile / Account menu', 'Map / Scouts near you · ask', 'Map / Scouts near you', 'Events / My events', 'Contacts / My contacts', 'Settings / My settings', 'Settings / Change password', 'Notifications / Notifications', 'Shortlists / Shortlists', 'Messenger / Default', 'Messenger / Chat list', 'Clubs / Club card', 'Facilities / Stadium card'];
-await step('Tur yollari', async () => {
-  for (const key of ['Web', 'Mobile']) {
-    const byId = {}, adj = {}; const list = Object.keys(screens[key]).map(k => screens[key][k]); list.forEach(s => { byId[s.id] = s; });
-    for (const s of list) {
-      adj[s.id] = {}; const holders = s.findAll(n => hasNav(n)); if (hasNav(s)) holders.push(s);
-      for (const h of holders) for (const r of h.reactions) for (const a of actsOf(r)) { let d = null; try { d = await figma.getNodeByIdAsync(a.destinationId); } catch (e) {} if (!d) continue; const t = topOf(d); if (t && byId[t.id]) adj[s.id][t.id] = 1; }
-    }
-    const home = scr(key, 'Home / Main'); const prev = {}; prev[home.id] = null; const q = [home.id];
-    while (q.length) { const id = q.shift(); Object.keys(adj[id]).forEach(t => { if (!(t in prev)) { prev[t] = id; q.push(t); } }); }
-    const paths = {};
-    for (const f of tour) { const s = scr(key, f); if (!s) continue; if (!(s.id in prev)) { paths[f] = 'ULASILAMIYOR'; continue; } const chain = []; let c = s.id; while (prev[c] !== null) { chain.unshift(short(byId[c].name)); c = prev[c]; } paths[f] = chain.length + ' tik: ' + chain.join(' > '); }
-    const un = list.filter(s => !(s.id in prev) && !/^Note · /.test(s.name)).length;
-    report.info['tour' + key] = { reachable: Object.keys(prev).length, total: list.length, unreachable: un, paths: paths };
-  }
-});
-return report;
+out.push('## 01 componentleri');
+const comps = p01.findAll(n => (n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET')) && /^(header|navigation|logo)/i.test(n.name));
+for (const c of comps) {
+  if (/^logo/i.test(c.name)) {
+    out.push(c.name + ' [' + c.type + '] ' + (c.type === 'COMPONENT_SET' ? c.children.map(v => v.name + ' ' + r(v.width) + 'x' + r(v.height)).join(' | ') : r(c.width) + 'x' + r(c.height)));
+  } else await dump(c, 0, 3);
+}
+
+out.push('## 02 mobil header kullanımı');
+const mobile = p02.children.find(n => n.name === 'Mobile');
+const screens = [];
+(function walk(n) { for (const c of n.children) { if (c.type === 'SECTION') walk(c); else if (c.type === 'FRAME' && r(c.width) === 390) screens.push(c); } })(mobile);
+const kinds = {}; const none = [];
+for (const s of screens) {
+  const h = s.findOne(n => n.type === 'INSTANCE' && /^(header|navigation)/i.test(n.name));
+  if (!h) { none.push(s.name); continue; }
+  const m = await h.getMainComponentAsync();
+  const logo = h.findOne(n => /^logo/i.test(n.name) && n.visible);
+  let key = h.name + ' <' + (m ? (m.parent && m.parent.type === 'COMPONENT_SET' ? m.parent.name + ' / ' : '') + m.name : '?') + '>';
+  if (logo && logo.absoluteBoundingBox) {
+    const lb = logo.absoluteBoundingBox, hb = h.absoluteBoundingBox;
+    const right = h.findAll(n => n.visible && /^(Icon button|Avatar|Button|Language)/i.test(n.name) && n.absoluteBoundingBox && n.absoluteBoundingBox.x >= lb.x + lb.width);
+    const first = right.length ? Math.min.apply(null, right.map(n => n.absoluteBoundingBox.x)) : hb.x + hb.width;
+    key += ' logo=' + r(lb.width) + 'x' + r(lb.height) + ' x=' + r(lb.x - hb.x) + ' boşluk=' + r(first - lb.x - lb.width);
+  } else key += ' logo yok';
+  if (!kinds[key]) kinds[key] = { n: 0, ex: s.name };
+  kinds[key].n++;
+}
+out.push('ekran: ' + screens.length + ' · headersız: ' + none.length + (none.length ? ' (' + none.slice(0, 8).join('; ') + ')' : ''));
+for (const k in kinds) out.push(kinds[k].n + 'x ' + k + ' · ör. ' + kinds[k].ex);
+
+out.push('## "FriendlyMatches" genişliği');
+const styles = (await figma.getLocalTextStylesAsync()).filter(s => /^(Heading\/H[34]|Label\/(XLarge|Large))/.test(s.name));
+for (const st of styles) {
+  const t = figma.createText();
+  try {
+    await figma.loadFontAsync(t.fontName); await figma.loadFontAsync(st.fontName);
+    await t.setTextStyleIdAsync(st.id);
+    t.textAutoResize = 'WIDTH_AND_HEIGHT'; t.characters = 'FriendlyMatches';
+    out.push(st.name + ' (' + st.fontName.family + ' ' + st.fontName.style + ' ' + st.fontSize + '): ' + r(t.width) + 'x' + r(t.height));
+  } catch (e) { out.push(st.name + ': ' + e.message); } finally { t.remove(); }
+}
+return out.join('\n');
