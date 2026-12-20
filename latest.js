@@ -1,4 +1,4 @@
-// step 450 · ScoutLab Analytics karti: Leo profilinin kopyasinda (masaustu + mobil), mock veri, yeni Section "Profiles · player analytics"
+// step 450 · ScoutLab Analytics karti: Leo profilinin kopyasinda (masaustu + mobil), mock veri, yeni Section "Profiles · player analytics" (guncel: gosterge basliginda n etiketi yok)
 const report = { done: [], errors: [], info: { missing: [] } };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync(); await figma.setCurrentPageAsync(p02);
@@ -28,7 +28,7 @@ const M = {
   totals: [['30', 'Matches'], ['26 / 4', 'Starts / Sub'], ['5', 'Goals (1 pen.)'], ['4', 'Assists'], ['5 / 0', 'Yellow / Red'], ['32', 'Fouls']],
   summary: 'Midfielder with high dribble success and high distance covered compared with central midfielders in the Primeira Liga. Lower volume of ball recoveries in the final third than positional peers.',
   disclaimer: 'Automated summary generated from statistical data. Not a scouting report.',
-  peers: 'vs central / attacking midfielders · n = 25',
+
   indicators: [['Key passes /90', '1.50', 70, 'strong'], ['xA /90', '0.15', 65, 'strong'], ['Big chances created /90', '0.20', 55, 'average'], ['xG /90', '0.10', 45, 'average'], ['Touches in opposition box /90', '2.00', 50, 'average'], ['Dribble success %', '60.0%', 85, 'elite'], ['Possession won in final third /90', '0.20', 18, 'below_average']],
   physical: [['Top speed', '33.0 km/h', 60, 'strong'], ['Distance per 90', '11.0 km', 82, 'elite'], ['Sprints per 90', null, null, null]],
   comparison: 'Compared with central / attacking midfielders, Primeira Liga 2025/26 (n = 25). Physical indicators compared only among players with sufficient tracking data.',
@@ -101,7 +101,7 @@ async function buildCard(card, mobile) {
   const sm = F('Automated summary', 'VERTICAL'); GAP(sm, 'spacing/xs'); card.appendChild(sm); fill(sm);
   const st = await T(M.summary, ['Body/Default'], 'color/text/primary'); sm.appendChild(st); wrapText(st);
   const dc = await T(M.disclaimer, ['Label/Small'], 'color/text/secondary'); dc.name = 'Disclaimer'; sm.appendChild(dc); wrapText(dc);
-  const g1 = await group('Position indicators', M.peers, M.indicators, mobile); card.appendChild(g1); fill(g1);
+  const g1 = await group('Position indicators', null, M.indicators, mobile); card.appendChild(g1); fill(g1);
   const g2 = await group('Physical', 'Players with tracking data', M.physical, mobile); card.appendChild(g2); fill(g2);
   const ft = F('Comparison and date', 'VERTICAL'); GAP(ft, 'spacing/2xs'); ft.strokes = PAINT('color/border/default'); ft.strokeTopWeight = 1; ft.strokeBottomWeight = 0; ft.strokeLeftWeight = 0; ft.strokeRightWeight = 0; PAD(ft, 'spacing/md', 0, 0, 0);
   card.appendChild(ft); fill(ft);
