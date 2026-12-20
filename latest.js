@@ -1,4 +1,4 @@
-// step 450 · ScoutLab Analytics karti: Leo profilinin kopyasinda (masaustu + mobil), mock veri, yeni Section "Profiles · player analytics" (guncel: gosterge basliginda n etiketi yok)
+// step 450 · ScoutLab Analytics karti: Leo profilinin kopyasinda (masaustu + mobil), mock veri; kopya "Profiles · player" Section'inda diger profil sayfalarinin yaninda
 const report = { done: [], errors: [], info: { missing: [] } };
 async function step(name, fn) { try { await fn(); report.done.push(name); } catch (e) { report.errors.push(name + ': ' + (e && e.message ? e.message : e)); } }
 const p02 = figma.root.children.find(p => /^02/.test(p.name)); await p02.loadAsync(); await figma.setCurrentPageAsync(p02);
@@ -115,26 +115,33 @@ const out = {};
 async function build(plat, dev) {
   for (const old of plat.children.filter(n => n.type === 'SECTION' && n.name === SECNAME)) old.remove();
   const srcSec = plat.children.find(n => n.type === 'SECTION' && n.name === 'Profiles · player'); if (!srcSec) throw new Error('Profiles · player yok (' + plat.name + ')');
+  const NAME = 'Profiles / Player / Analytics · ' + dev;
+  for (const old of srcSec.children.filter(n => n.name === NAME)) old.remove();
   const src = srcSec.children.find(n => n.type === 'FRAME' && n.name === 'Profiles / Player · ' + dev); if (!src) throw new Error('kaynak yok: Profiles / Player · ' + dev + ' (var: ' + srcSec.children.map(n => n.name).slice(0, 10).join(', ') + ')');
-  let bottom = 0; for (const c of plat.children) if (c.type === 'SECTION') bottom = Math.max(bottom, c.y + c.height);
-  const sec = figma.createSection(); sec.name = SECNAME; plat.appendChild(sec); sec.x = srcSec.x; sec.y = bottom + 160;
-  const f = src.clone(); f.name = 'Profiles / Player / Analytics · ' + dev; sec.appendChild(f); f.x = 80; f.y = 100;
+  let right = 0; for (const c of srcSec.children) right = Math.max(right, c.x + c.width);
+  const f = src.clone(); f.name = NAME; srcSec.appendChild(f); f.x = Math.round(right + 160); f.y = src.y;
   report.info['navRemoved' + dev] = await stripNav(f);
   const entries = f.findOne(n => n.name === 'Club entries'); if (!entries) throw new Error('Club entries yok');
   let career = entries; while (career.parent && career.parent.name !== 'Right column' && career.parent.name !== 'Profile body') career = career.parent;
   const col = career.parent; const idx = col.children.indexOf(career);
   const card = career.clone(); col.insertChild(idx, card); fill(card);
   await buildCard(card, dev === 'Mobile');
-  out[dev] = { f, sec, col, card };
+  out[dev] = { f, sec: srcSec, col, card, plat };
   report.info['order' + dev] = col.children.map(c => c.name).join(' > ');
+  report.info['placed' + dev] = 'x ' + f.x + ', y ' + f.y + ' (kaynak x ' + src.x + ')';
 }
 await step('Masaustu kopya + kart', () => build(web, 'Desktop'));
 await step('Mobil kopya + kart', () => build(mob, 'Mobile'));
 await step('Bar genislikleri', async () => { for (const [tr, f, pct] of bars) { f.resize(Math.max(4, Math.round(tr.width * pct / 100)), 8); } report.info.bars = bars.length + ' (' + bars.slice(0, 2).map(b => Math.round(b[0].width)).join(', ') + ' px track)'; });
 await step('Section ve platform', async () => {
-  for (const dev of ['Desktop', 'Mobile']) { const o = out[dev]; if (!o) continue; o.sec.resizeWithoutConstraints(Math.ceil(o.f.width + 160), Math.ceil(o.f.height + 180));
-    const plat = o.sec.parent; let r = 0, b = 0; for (const c of plat.children) { r = Math.max(r, c.x + c.width); b = Math.max(b, c.y + c.height); }
-    if (b + 120 > plat.height || r + 120 > plat.width) plat.resizeWithoutConstraints(Math.max(plat.width, r + 120), Math.max(plat.height, b + 120));
+  for (const dev of ['Desktop', 'Mobile']) { const o = out[dev]; if (!o) continue;
+    let r = 0, b = 0; for (const c of o.sec.children) { r = Math.max(r, c.x + c.width); b = Math.max(b, c.y + c.height); }
+    const sw0 = o.sec.width; o.sec.resizeWithoutConstraints(Math.max(o.sec.width, Math.ceil(r + 80)), Math.max(o.sec.height, Math.ceil(b + 80)));
+    const plat = o.plat; const pr0 = plat.x + plat.width; let pr = 0, pb = 0; for (const c of plat.children) { pr = Math.max(pr, c.x + c.width); pb = Math.max(pb, c.y + c.height); }
+    const newW = Math.max(plat.width, pr + 120), delta = newW - plat.width;
+    plat.resizeWithoutConstraints(newW, Math.max(pb + 120, 100));
+    if (delta > 0) for (const n of p02.children) if (n !== plat && n.x >= pr0 - 1) n.x += delta;
+    report.info['section' + dev] = sw0 + ' -> ' + Math.round(o.sec.width) + ' wide; platform +' + Math.round(delta);
     report.info['card' + dev] = sz(o.card); report.info['page' + dev] = sz(o.f); }
   const ids = new Set(); for (const o of Object.values(out)) { ids.add(o.f.id); for (const n of o.f.findAll(() => true)) ids.add(n.id); }
   const before = p02.flowStartingPoints.length; p02.flowStartingPoints = p02.flowStartingPoints.filter(s => !ids.has(s.nodeId)); report.info.flowStarts = before + ' -> ' + p02.flowStartingPoints.length;
@@ -144,6 +151,9 @@ await step('Kontrol', async () => {
   for (const o of Object.values(out)) for (const n of o.card.findAll(() => true)) { if (n.type === 'TEXT' && !n.textStyleId) unstyled++; if ('fills' in n && Array.isArray(n.fills)) for (const p of n.fills) if (p.type === 'SOLID' && !p.boundVariables && Math.abs(p.color.r - .5) < .01 && Math.abs(p.color.g - .5) < .01) gray++; }
   report.info.unstyledText = unstyled; report.info.grayFills = gray;
   const secs = []; for (const pl of [web, mob]) for (const c of pl.children) if (c.type === 'SECTION') secs.push(c);
+  const pg = []; for (const o of Object.values(out)) for (const c of o.sec.children) { if (c === o.f || !('absoluteBoundingBox' in c) || !c.absoluteBoundingBox) continue; const a = c.absoluteBoundingBox, b = o.f.absoluteBoundingBox; if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) pg.push(o.f.name + ' / ' + c.name); }
+  report.info.pageOverlaps = pg.length ? pg : 'none';
+  const pl = web.absoluteBoundingBox, ml = mob.absoluteBoundingBox; report.info.webMobileGap = Math.round(ml.x - (pl.x + pl.width));
   const hits = []; for (let i = 0; i < secs.length; i++) for (let j = i + 1; j < secs.length; j++) { const a = secs[i].absoluteBoundingBox, b = secs[j].absoluteBoundingBox; if (secs[i].parent === secs[j].parent && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) hits.push(secs[i].name + ' / ' + secs[j].name); }
   report.info.sectionOverlaps = hits.length ? hits : 'none';
   if (out.Desktop) figma.viewport.scrollAndZoomIntoView([out.Desktop.card]);
